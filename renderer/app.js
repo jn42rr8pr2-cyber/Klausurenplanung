@@ -536,3 +536,16 @@ function pdfHtml(jgs, opt) {
   const saved = await call('auto-load');
   if (saved) laden(saved); else { ui.tab = 'regeln'; render(); }
 })();
+
+// ================= DARK MODE =================
+const THEMES = [['system', '◐ System'], ['light', '☀ Hell'], ['dark', '☾ Dunkel']];
+function setTheme(t) {
+  if (t === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  localStorage.setItem('kp-theme', t);
+  $('btnTheme').textContent = THEMES.find((x) => x[0] === t)[1];
+}
+setTheme(localStorage.getItem('kp-theme') || 'system');
+$('btnTheme').onclick = () => {
+  const i = THEMES.findIndex((x) => x[0] === (localStorage.getItem('kp-theme') || 'system'));
+  setTheme(THEMES[(i + 1) % THEMES.length][0]);
+};
