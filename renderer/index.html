@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Klausurenplanung</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Klausurenplanung</h1>
+  <span id="hjName" class="muted"></span>
+  <div class="spacer"></div>
+  <button id="btnNeu">Neu</button>
+  <button id="btnOeffnen">Öffnen …</button>
+  <button id="btnSpeichern">Speichern unter …</button>
+  <button id="btnPdf" class="primary">PDF exportieren</button>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="planung" class="active">Planung</button>
+  <button data-tab="kurse">Kurse</button>
+  <button data-tab="stamm">Jahrgänge, Profile &amp; Fächer</button>
+  <button data-tab="sperren">Sperrtermine</button>
+  <button data-tab="stundenplan">Stundenplan / iCal</button>
+  <button data-tab="regeln">Halbjahr &amp; Regeln</button>
+</nav>
+
+<main>
+  <section id="tab-planung" class="tab">
+    <div class="toolbar">
+      <label>Jahrgang <select id="plJg"></select></label>
+      <button id="btnVorschlagOffen" class="primary" title="Nur Klausuren ohne Termin verteilen">Offene verteilen</button>
+      <button id="btnVorschlagNeu" title="Alle nicht fixierten Klausuren neu verteilen">Neu verteilen</button>
+      <button id="btnLoesen" title="Fixierung aller Klausuren im Jahrgang aufheben">Alle lösen</button>
+      <span class="muted small">Ziehen zum Verschieben (wird dann fixiert 🔒) · Klick zum Bearbeiten</span>
+    </div>
+    <div class="planlayout">
+      <div id="kalender" class="kalender"></div>
+      <aside class="seite">
+        <div class="card"><h2>Ohne Termin <span id="offenAnz" class="muted"></span></h2><div id="offen" class="offen droptarget" data-datum=""></div></div>
+        <div class="card"><h2>Konflikte <span id="konfAnz" class="muted"></span></h2><div id="konflikte"></div></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="tab-kurse" class="tab" hidden>
+    <div class="toolbar">
+      <label>Jahrgang <select id="kuJg"></select></label>
+      <button id="btnKursNeu" class="primary">+ Kurs</button>
+      <button id="btnKursImport">Kurslisten-CSV importieren …</button>
+      <span class="muted small">CSV je Zeile: <code>Kurs; Nachname; Vorname; Profil</code> – bei erneutem Import werden die Schülerlisten der genannten Kurse ersetzt.</span>
+    </div>
+    <div class="card"><table id="kursTab" class="edit"></table></div>
+  </section>
+
+  <section id="tab-stamm" class="tab" hidden>
+    <div class="cols">
+      <div class="card grow"><h2>Jahrgänge und Oberstufenprofile</h2>
+        <div id="jgListe"></div>
+        <div class="row"><input id="jgNeuName" placeholder="z. B. 12"><button id="btnJgNeu">+ Jahrgang</button></div>
+      </div>
+      <div class="card grow"><h2>Fächer</h2>
+        <p class="muted small">Mindestabstand in Tagen zwischen zwei Klausuren eines Kurses (leer = Standard aus „Regeln“).</p>
+        <table id="fachTab" class="edit"></table>
+        <button id="btnFachNeu">+ Fach</button> <button id="btnFachStd">Standardfächer einfügen</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-sperren" class="tab" hidden>
+    <div class="toolbar">
+      <button id="btnSperreNeu" class="primary">+ Blocktermin</button>
+      <button id="btnFerienImport">Ferien-CSV importieren …</button>
+      <span class="muted small">CSV: <code>von; bis; Bezeichnung</code>, z. B. <code>21.12.2026;06.01.2027;Weihnachtsferien</code></span>
+    </div>
+    <div class="card"><table id="sperrTab" class="edit"></table></div>
+  </section>
+
+  <section id="tab-stundenplan" class="tab" hidden>
+    <div class="cols">
+      <div class="card grow">
+        <h2>iCal-Abo (z. B. WebUntis)</h2>
+        <p class="muted small">WebUntis: Profil → Freigaben → iCal-Abo, Link kopieren. Alternativ eine .ics-Datei laden.</p>
+        <div class="row"><input id="icalUrl" class="wide" placeholder="https://… oder webcal://…"><button id="btnIcalLaden" class="primary">Laden</button><button id="btnIcsDatei">.ics-Datei …</button></div>
+        <p class="muted small">Gefundene Unterrichte: Kurs zuordnen und „Übernehmen“ setzt die Stunden beim Kurs.</p>
+        <table id="icalTab" class="edit"></table>
+        <button id="btnIcalUebernehmen" hidden class="primary">Zuordnungen übernehmen</button>
+      </div>
+      <div class="card"><h2>Stundenraster</h2><table id="rasterTab" class="edit"></table></div>
+    </div>
+  </section>
+
+  <section id="tab-regeln" class="tab" hidden>
+    <div class="card form">
+      <h2>Schulhalbjahr</h2>
+      <label>Bezeichnung <input id="hjN" placeholder="z. B. 2026/27 – 2. Halbjahr"></label>
+      <label>Erster Klausurtag <input id="hjVon" type="date"></label>
+      <label>Letzter Klausurtag <input id="hjBis" type="date"></label>
+      <h2>Regeln</h2>
+      <label>Max. Klausuren je Schüler/in pro Woche <input id="rgWoche" type="number" min="1" max="10"></label>
+      <label>Max. Klausuren je Schüler/in pro Tag <input id="rgTag" type="number" min="1" max="3"></label>
+      <label>Standard-Mindestabstand im Kurs (Tage) <input id="rgAbstand" type="number" min="0" max="120"></label>
+      <label class="check"><input id="rgUnt" type="checkbox"> Klausuren nur an Tagen, an denen der Kurs Unterricht hat (wenn Stunden bekannt)</label>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div id="toast" hidden></div>
+
+<script src="../src/csv.js"></script>
+<script src="../src/ical.js"></script>
+<script src="../src/planer.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

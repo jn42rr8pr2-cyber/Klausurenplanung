@@ -1,0 +1,15 @@
+# Klausurenplanung
+
+Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbjahr.
+
+- Jahrgänge mit Oberstufenprofilen, Fächer, Kurse (Lehrkraft, Profile, Unterrichtsstunden, Anzahl/Dauer 2–6 Std., Lage früh/spät, Priorität)
+- Regeln: max. Klausuren je Schüler/in pro Woche und Tag, Mindestabstand je Fach/Kurs
+- Sperrtermine: Ferien per CSV (`von;bis;Bezeichnung`), Blocktermine von Hand, optional nur für einzelne Jahrgänge
+- Kurslisten per CSV (`Kurs;Nachname;Vorname;Profil`) – verhindert Überschneidungen bei gemeinsamen Schülern
+- Stundenplan per iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
+- Automatischer Verteilungsvorschlag, danach Verschieben per Ziehen; Konflikte werden angezeigt
+- PDF-Export (Wochenübersicht + Terminliste je Jahrgang)
+
+Installer: GitHub → Actions → „Installer bauen“ → Run workflow. Die .exe erscheint unter Releases.
+
+Entwicklung: `npm install`, `npm start`, `npm test`.

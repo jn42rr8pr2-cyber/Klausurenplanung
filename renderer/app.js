@@ -1,0 +1,538 @@
+// Klausurenplanung – Oberfläche
+const P = window.KpPlaner, C = window.KpCsv, I = window.KpIcal;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const byId = (arr, id) => arr.find((x) => x.id === id);
+const FARBEN = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac', '#2f6f9f', '#c05780'];
+const LAGEN = [['frei', 'egal'], ['früh', 'früh im Halbjahr'], ['mitte', 'gleichmäßig'], ['spät', 'spät im Halbjahr']];
+
+let plan = P.neuerPlan();
+let ui = { tab: 'planung', jg: '' };
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 4000);
+}
+const call = async (...a) => { try { return await window.api.call(...a); } catch (e) { toast('Fehler: ' + e.message); return null; } };
+
+let saveTimer;
+function changed(rerender = true) {
+  P.klausurenAbgleichen(plan);
+  clearTimeout(saveTimer); saveTimer = setTimeout(() => call('auto-save', plan), 400);
+  if (rerender) { clearTimeout(changed.r); changed.r = setTimeout(render, 0); }
+}
+
+// ---------- Hilfen ----------
+const jgName = (id) => byId(plan.jahrgaenge, id)?.name || '?';
+const fach = (id) => byId(plan.faecher, id);
+const farbe = (kurs) => fach(kurs.fachId)?.farbe || '#8a94a6';
+const jgOptions = (sel, mitAlle) => (mitAlle ? `<option value="">Alle Jahrgänge</option>` : '') +
+  plan.jahrgaenge.map((j) => `<option value="${j.id}" ${j.id === sel ? 'selected' : ''}>Jahrgang ${esc(j.name)}</option>`).join('');
+const profilNamen = (kurs) => {
+  const jg = byId(plan.jahrgaenge, kurs.jahrgangId);
+  if (!kurs.profile?.length) return 'alle';
+  return kurs.profile.map((p) => byId(jg?.profile || [], p)?.name || '?').join(', ');
+};
+const stdText = (kl) => {
+  const s = kl.stunde || 1, d = P.dauerVon(plan, kl);
+  return `${s}.–${s + d - 1}. Std.`;
+};
+
+// ---------- Tabs ----------
+document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { ui.tab = b.dataset.tab; render(); }));
+
+function render() {
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === ui.tab));
+  document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== 'tab-' + ui.tab));
+  $('hjName').textContent = plan.halbjahr.name || (plan.halbjahr.von ? `${P.fmt(plan.halbjahr.von)} – ${P.fmt(plan.halbjahr.bis)}` : 'Halbjahr noch nicht festgelegt');
+  if (ui.jg && !byId(plan.jahrgaenge, ui.jg)) ui.jg = '';
+  ({ planung: renderPlanung, kurse: renderKurse, stamm: renderStamm, sperren: renderSperren, stundenplan: renderStundenplan, regeln: renderRegeln })[ui.tab]();
+}
+
+// ================= PLANUNG =================
+function renderPlanung() {
+  $('plJg').innerHTML = jgOptions(ui.jg, true);
+  const kursMap = new Map(plan.kurse.map((k) => [k.id, k]));
+  const sichtbar = (kl) => { const k = kursMap.get(kl.kursId); return k && (!ui.jg || k.jahrgangId === ui.jg); };
+  const konf = P.pruefen(plan).filter((k) => k.ids.some((id) => sichtbar(byId(plan.klausuren, id))));
+  const schwerIds = new Set(konf.filter((k) => k.schwer).flatMap((k) => k.ids));
+  const warnIds = new Set(konf.filter((k) => !k.schwer && k.art !== 'offen').flatMap((k) => k.ids));
+
+  const chip = (kl) => {
+    const k = kursMap.get(kl.kursId);
+    const cls = schwerIds.has(kl.id) ? 'bad' : warnIds.has(kl.id) ? 'warn' : '';
+    return `<div class="chip ${cls}" draggable="true" data-id="${kl.id}" style="--c:${farbe(k)}" title="${esc(k.name)} · ${kl.nr}. Klausur · ${P.dauerVon(plan, kl)} Std. · Jg. ${esc(jgName(k.jahrgangId))}">
+      <b>${esc(k.name)}</b> <span>${kl.nr}.</span>${kl.fixiert ? ' 🔒' : ''}<small>${kl.datum ? stdText(kl) : P.dauerVon(plan, kl) + ' Std.'}${ui.jg ? '' : ' · ' + esc(jgName(k.jahrgangId))}</small></div>`;
+  };
+
+  const { von, bis } = plan.halbjahr;
+  if (!von || !bis || von > bis) {
+    $('kalender').innerHTML = `<div class="hinweisbox">Bitte zuerst unter <b>Halbjahr &amp; Regeln</b> den ersten und letzten Klausurtag eintragen.</div>`;
+  } else {
+    const byDay = new Map();
+    for (const kl of plan.klausuren) if (kl.datum && sichtbar(kl)) (byDay.get(kl.datum) || byDay.set(kl.datum, []).get(kl.datum)).push(kl);
+    let h = `<table class="kal"><tr><th class="kw">Woche</th>${[1, 2, 3, 4, 5].map((t) => `<th>${P.TAGE[t]}</th>`).join('')}</tr>`;
+    const heute = new Date().toISOString().slice(0, 10);
+    for (let w = P.wochenStart(von); w <= bis; w = P.addDays(w, 7)) {
+      h += `<tr><td class="kw">${P.fmt(w).slice(0, 6)}</td>`;
+      for (let t = 0; t < 5; t++) {
+        const d = P.addDays(w, t);
+        const aus = d < von || d > bis;
+        const sp = P.gesperrt(plan, d, ui.jg || '__');
+        const spAlle = plan.sperren.find((s) => s.von <= d && d <= (s.bis || s.von));
+        const list = (byDay.get(d) || []).sort((a, b) => (a.stunde || 0) - (b.stunde || 0));
+        const label = sp ? sp.grund : (!ui.jg && spAlle ? spAlle.grund + ' (teilw.)' : '');
+        h += `<td class="tag droptarget ${aus ? 'aus' : ''} ${sp ? 'gesperrt' : ''} ${d === heute ? 'heute' : ''}" data-datum="${d}">
+          <div class="dnum">${d.slice(8)}.${d.slice(5, 7)}.${label ? ` <span class="sp">${esc(label)}</span>` : ''}</div>${list.map(chip).join('')}</td>`;
+      }
+      h += '</tr>';
+    }
+    $('kalender').innerHTML = h + '</table>';
+  }
+  const offen = plan.klausuren.filter((kl) => !kl.datum && sichtbar(kl));
+  $('offen').innerHTML = offen.length ? offen.map(chip).join('') : '<p class="muted small">Alle Klausuren haben einen Termin.</p>';
+  $('offenAnz').textContent = `(${offen.length})`;
+  const zeigen = konf.filter((k) => k.art !== 'offen');
+  $('konfAnz').textContent = `(${zeigen.length})`;
+  $('konflikte').innerHTML = zeigen.length ? zeigen.map((k) =>
+    `<div class="konflikt ${k.schwer ? '' : 'hinweis'}" data-ids="${k.ids.join(',')}">${esc(k.text)}</div>`).join('')
+    : '<div class="ok-box">Keine Konflikte.</div>';
+}
+
+$('plJg').onchange = (e) => { ui.jg = e.target.value; render(); };
+function vorschlag(alleNeu) {
+  if (!plan.halbjahr.von || !plan.halbjahr.bis) { toast('Bitte zuerst das Halbjahr festlegen.'); return; }
+  if (!plan.kurse.length) { toast('Noch keine Kurse angelegt.'); return; }
+  // nur den gewählten Jahrgang neu verteilen: andere vorübergehend fixieren
+  const temp = [];
+  if (ui.jg) for (const kl of plan.klausuren) {
+    const k = byId(plan.kurse, kl.kursId);
+    if (k && k.jahrgangId !== ui.jg && !kl.fixiert) { kl.fixiert = true; temp.push(kl); }
+  }
+  const r = P.vorschlag(plan, { alleNeu });
+  temp.forEach((kl) => (kl.fixiert = false));
+  changed();
+  const n = P.pruefen(plan).filter((k) => k.schwer).length;
+  toast(`Vorschlag erstellt. ${r.unplatziert ? r.unplatziert + ' Klausur(en) ohne möglichen Tag. ' : ''}${n ? n + ' Konflikt(e) bitte prüfen.' : 'Keine Konflikte.'}`);
+}
+$('btnVorschlagOffen').onclick = () => vorschlag(false);
+$('btnVorschlagNeu').onclick = () => vorschlag(true);
+$('btnLoesen').onclick = () => {
+  plan.klausuren.forEach((kl) => { const k = byId(plan.kurse, kl.kursId); if (k && (!ui.jg || k.jahrgangId === ui.jg)) kl.fixiert = false; });
+  changed();
+};
+
+// Drag & Drop im Kalender
+document.addEventListener('dragstart', (e) => {
+  const c = e.target.closest?.('.chip'); if (!c) return;
+  e.dataTransfer.setData('text/plain', c.dataset.id); e.dataTransfer.effectAllowed = 'move';
+});
+document.addEventListener('dragover', (e) => {
+  const t = e.target.closest?.('.droptarget'); if (!t) return;
+  e.preventDefault(); document.querySelectorAll('.over').forEach((x) => x !== t && x.classList.remove('over')); t.classList.add('over');
+});
+document.addEventListener('drop', (e) => {
+  const t = e.target.closest?.('.droptarget'); if (!t) return;
+  e.preventDefault(); t.classList.remove('over');
+  const kl = byId(plan.klausuren, e.dataTransfer.getData('text/plain')); if (!kl) return;
+  setzeTermin(kl, t.dataset.datum || null);
+});
+function setzeTermin(kl, datum) {
+  const k = byId(plan.kurse, kl.kursId);
+  kl.datum = datum;
+  kl.stunde = datum ? (P.startStunde(plan, k, datum) || kl.stunde || 1) : null;
+  kl.fixiert = !!datum;
+  changed();
+}
+$('kalender').addEventListener('click', klickChip);
+$('offen').addEventListener('click', klickChip);
+$('konflikte').addEventListener('click', (e) => {
+  const d = e.target.closest('.konflikt'); if (!d) return;
+  const ids = d.dataset.ids.split(',');
+  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('hl', ids.includes(c.dataset.id)));
+  document.querySelector('.chip.hl')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+function klickChip(e) {
+  const c = e.target.closest('.chip'); if (c) klausurDialog(byId(plan.klausuren, c.dataset.id));
+}
+
+// ---------- Dialoge ----------
+function dialog(html, onOk, okText = 'Übernehmen') {
+  const f = $('dlgForm');
+  f.innerHTML = html + `<div class="dlgbtn"><button value="cancel" formnovalidate>Abbrechen</button><button value="ok" class="primary">${okText}</button></div>`;
+  $('dlg').returnValue = '';
+  $('dlg').onclose = () => { if ($('dlg').returnValue === 'ok') onOk(f); };
+  $('dlg').showModal();
+}
+
+function klausurDialog(kl) {
+  const k = byId(plan.kurse, kl.kursId);
+  const stdOpt = plan.raster.map((r) => `<option value="${r.nr}" ${r.nr === (kl.stunde || P.startStunde(plan, k, kl.datum || '2000-01-03') || 1) ? 'selected' : ''}>${r.nr}. Stunde (${r.beginn})</option>`).join('');
+  dialog(`<h2>${esc(k.name)} – ${kl.nr}. Klausur</h2>
+    <p class="muted small">Jahrgang ${esc(jgName(k.jahrgangId))} · Unterricht: ${esc(P.slotsText(k.stundenplan) || 'nicht hinterlegt')}</p>
+    <label>Datum <input type="date" name="datum" value="${kl.datum || ''}"></label>
+    <label>Beginn <select name="stunde">${stdOpt}</select></label>
+    <label>Dauer (Schulstunden) <select name="dauer">${[2, 3, 4, 5, 6].map((d) => `<option ${d === P.dauerVon(plan, kl) ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+    <label>Lage <select name="lage"><option value="">wie Kurs (${esc(P.lageVon(plan, { kursId: k.id }))})</option>${LAGEN.map(([v, t]) => `<option value="${v}" ${kl.lage === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="check"><input type="checkbox" name="fixiert" ${kl.fixiert ? 'checked' : ''}> fixiert (bleibt bei „Neu verteilen“)</label>`,
+  (f) => {
+    const d = f.datum.value || null;
+    kl.dauer = +f.dauer.value === (k.dauer || 2) ? null : +f.dauer.value;
+    kl.lage = f.lage.value;
+    kl.datum = d; kl.stunde = d ? +f.stunde.value : null;
+    kl.fixiert = f.fixiert.checked && !!d;
+    changed();
+  });
+}
+
+// ================= KURSE =================
+function renderKurse() {
+  if (!ui.jg && plan.jahrgaenge.length) ui.jg = plan.jahrgaenge[0].id;
+  $('kuJg').innerHTML = jgOptions(ui.jg, false);
+  if (!plan.jahrgaenge.length) { $('kursTab').innerHTML = '<tr><td>Bitte zuerst unter „Jahrgänge, Profile &amp; Fächer“ einen Jahrgang anlegen.</td></tr>'; return; }
+  const kurse = plan.kurse.filter((k) => k.jahrgangId === ui.jg).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const fOpt = (sel) => `<option value="">–</option>` + plan.faecher.map((f) => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
+  $('kursTab').innerHTML = `<tr><th>Kurs</th><th>Fach</th><th>Lehrkraft</th><th>Profile</th><th>Unterricht (z. B. Mo 1-2, Do 3)</th><th>Klausuren</th><th>Dauer (Std.)</th><th>Lage im Halbjahr</th><th title="höher = wird zuerst eingeplant">Priorität</th><th title="leer = Fach/Standard">Abstand (Tage)</th><th>Schüler</th><th></th></tr>` +
+    (kurse.length ? kurse.map((k) => `<tr data-id="${k.id}">
+      <td><input data-f="name" value="${esc(k.name)}"></td>
+      <td><select data-f="fachId">${fOpt(k.fachId)}</select></td>
+      <td><input data-f="lehrer" value="${esc(k.lehrer || '')}" class="kurz"></td>
+      <td><button type="button" data-a="profile" class="link">${esc(profilNamen(k))}</button></td>
+      <td><input data-f="stundenplan" value="${esc(P.slotsText(k.stundenplan))}"></td>
+      <td><input data-f="anzahl" type="number" min="0" max="8" value="${k.anzahl}"></td>
+      <td><select data-f="dauer">${[2, 3, 4, 5, 6].map((d) => `<option ${d === +k.dauer ? 'selected' : ''}>${d}</option>`).join('')}</select></td>
+      <td><select data-f="lage">${LAGEN.map(([v, t]) => `<option value="${v}" ${k.lage === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><select data-f="wichtigkeit">${[1, 2, 3, 4, 5].map((d) => `<option ${d === +(k.wichtigkeit || 3) ? 'selected' : ''}>${d}</option>`).join('')}</select></td>
+      <td><input data-f="abstand" type="number" min="0" value="${k.abstand ?? ''}" placeholder="${P.abstandVon(plan, { ...k, abstand: null })}"></td>
+      <td><button type="button" data-a="schueler" class="link">${k.schueler?.length || 0}</button></td>
+      <td><button type="button" data-a="del" title="Kurs löschen">✕</button></td></tr>`).join('')
+      : '<tr><td colspan="12" class="muted">Noch keine Kurse in diesem Jahrgang.</td></tr>');
+}
+$('kuJg').onchange = (e) => { ui.jg = e.target.value; render(); };
+$('btnKursNeu').onclick = () => {
+  if (!plan.jahrgaenge.length) { toast('Bitte zuerst einen Jahrgang anlegen.'); return; }
+  plan.kurse.push(neuerKurs('Neuer Kurs', ui.jg));
+  changed();
+};
+function neuerKurs(name, jgId, fachId = '') {
+  return { id: P.uid('k'), name, jahrgangId: jgId, fachId, lehrer: '', profile: [], schueler: [], stundenplan: [], anzahl: 2, dauer: 2, lage: 'frei', wichtigkeit: 3, abstand: null };
+}
+$('kursTab').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr[data-id]'); const f = e.target.dataset.f; if (!tr || !f) return;
+  const k = byId(plan.kurse, tr.dataset.id); const v = e.target.value;
+  if (f === 'stundenplan') k.stundenplan = P.slotsAusText(v);
+  else if (f === 'abstand') k.abstand = v === '' ? null : +v;
+  else if (['anzahl', 'dauer', 'wichtigkeit'].includes(f)) k[f] = +v;
+  else k[f] = v;
+  changed(f === 'stundenplan' || f === 'fachId');
+});
+$('kursTab').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const k = byId(plan.kurse, b.closest('tr').dataset.id);
+  if (b.dataset.a === 'del') {
+    if (!confirm(`Kurs „${k.name}“ mit seinen Klausuren löschen?`)) return;
+    plan.kurse = plan.kurse.filter((x) => x !== k); changed();
+  }
+  if (b.dataset.a === 'schueler') dialog(`<h2>Schüler in ${esc(k.name)}</h2><p class="muted small">Ein Name pro Zeile (z. B. „Nachname, Vorname“).</p>
+    <textarea name="liste" rows="18">${esc((k.schueler || []).join('\n'))}</textarea>`,
+  (f) => { k.schueler = [...new Set(f.liste.value.split('\n').map((s) => s.trim()).filter(Boolean))]; changed(); });
+  if (b.dataset.a === 'profile') {
+    const jg = byId(plan.jahrgaenge, k.jahrgangId);
+    if (!jg.profile.length) { toast('Für diesen Jahrgang sind keine Profile angelegt.'); return; }
+    dialog(`<h2>Profile für ${esc(k.name)}</h2><p class="muted small">Welche Profile schreiben in diesem Kurs? Keine Auswahl = ganzer Jahrgang. (Wird nur benutzt, solange keine Schülerliste hinterlegt ist.)</p>
+      ${jg.profile.map((p) => `<label class="check"><input type="checkbox" name="p" value="${p.id}" ${k.profile.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}`,
+    (f) => { k.profile = [...f.querySelectorAll('input[name=p]:checked')].map((x) => x.value); changed(); });
+  }
+});
+
+$('btnKursImport').onclick = async () => {
+  if (!plan.jahrgaenge.length) { toast('Bitte zuerst einen Jahrgang anlegen.'); return; }
+  const f = await call('open-file', 'Kurslisten (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;
+  const { eintraege, warnings } = C.parseKurse(f.bytes);
+  if (!eintraege.length) { toast('Keine Einträge gefunden.'); return; }
+  const jg = byId(plan.jahrgaenge, ui.jg);
+  const neu = new Map(); let profilNeu = 0, kursNeu = 0;
+  for (const e of eintraege) {
+    // Profil der Schüler merken
+    if (e.profil) {
+      let p = jg.profile.find((x) => x.name.toLowerCase() === e.profil.toLowerCase());
+      if (!p) { p = { id: P.uid('p'), name: e.profil }; jg.profile.push(p); profilNeu++; }
+      const s = plan.schueler.find((x) => x.jahrgangId === jg.id && x.name.toLowerCase() === e.name.toLowerCase());
+      if (s) s.profil = p.id; else plan.schueler.push({ name: e.name, jahrgangId: jg.id, profil: p.id });
+    }
+    if (!e.kurs) continue;
+    let k = plan.kurse.find((x) => x.jahrgangId === jg.id && x.name.toLowerCase() === e.kurs.toLowerCase());
+    if (!k) {
+      const fa = plan.faecher.find((x) => (e.fach && x.name.toLowerCase() === e.fach.toLowerCase()) ||
+        (x.kuerzel && e.kurs.toLowerCase().startsWith(x.kuerzel.toLowerCase())));
+      k = neuerKurs(e.kurs, jg.id, fa?.id || ''); plan.kurse.push(k); kursNeu++;
+    }
+    if (e.lehrer && !k.lehrer) k.lehrer = e.lehrer;
+    if (!neu.has(k.id)) neu.set(k.id, new Set());
+    neu.get(k.id).add(e.name);
+  }
+  for (const [id, set] of neu) byId(plan.kurse, id).schueler = [...set];
+  changed();
+  toast(`${neu.size} Kurse aktualisiert (${kursNeu} neu)${profilNeu ? `, ${profilNeu} Profile neu` : ''}.${warnings.length ? ' ' + warnings.length + ' Zeilen übersprungen.' : ''}`);
+};
+
+// ================= STAMMDATEN =================
+function renderStamm() {
+  $('jgListe').innerHTML = plan.jahrgaenge.length ? plan.jahrgaenge.map((j) => `<div class="jg" data-id="${j.id}">
+    <div class="row"><b>Jahrgang</b> <input data-f="jgname" value="${esc(j.name)}" class="kurz">
+      <span class="muted small">${plan.kurse.filter((k) => k.jahrgangId === j.id).length} Kurse</span><span class="spacer"></span><button type="button" data-a="jgdel">✕</button></div>
+    <div class="profile">${j.profile.map((p) => `<span class="tagchip">${esc(p.name)} <button type="button" data-a="pdel" data-p="${p.id}">✕</button></span>`).join('') || '<span class="muted small">keine Profile</span>'}
+      <input data-f="pneu" placeholder="+ Profil (Enter)" class="kurz"></div></div>`).join('')
+    : '<p class="muted">Noch keine Jahrgänge.</p>';
+  $('fachTab').innerHTML = `<tr><th>Fach</th><th>Kürzel</th><th>Farbe</th><th>Abstand (Tage)</th><th></th></tr>` +
+    plan.faecher.map((f) => `<tr data-id="${f.id}"><td><input data-f="name" value="${esc(f.name)}"></td>
+      <td><input data-f="kuerzel" value="${esc(f.kuerzel || '')}" class="kurz"></td>
+      <td><input data-f="farbe" type="color" value="${f.farbe || '#8a94a6'}"></td>
+      <td><input data-f="abstand" type="number" min="0" value="${f.abstand ?? ''}" placeholder="${plan.regeln.abstandStandard}"></td>
+      <td><button type="button" data-a="fdel">✕</button></td></tr>`).join('');
+}
+$('btnJgNeu').onclick = () => {
+  const n = $('jgNeuName').value.trim(); if (!n) return;
+  plan.jahrgaenge.push({ id: P.uid('j'), name: n, profile: [] }); $('jgNeuName').value = ''; changed();
+};
+$('jgNeuName').onkeydown = (e) => { if (e.key === 'Enter') $('btnJgNeu').click(); };
+$('jgListe').addEventListener('change', (e) => {
+  const j = byId(plan.jahrgaenge, e.target.closest('.jg').dataset.id);
+  if (e.target.dataset.f === 'jgname') { j.name = e.target.value.trim(); changed(false); }
+});
+$('jgListe').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.dataset.f !== 'pneu') return;
+  const j = byId(plan.jahrgaenge, e.target.closest('.jg').dataset.id); const n = e.target.value.trim();
+  if (n) { j.profile.push({ id: P.uid('p'), name: n }); changed(); }
+});
+$('jgListe').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const j = byId(plan.jahrgaenge, b.closest('.jg').dataset.id);
+  if (b.dataset.a === 'pdel') {
+    j.profile = j.profile.filter((p) => p.id !== b.dataset.p);
+    plan.kurse.forEach((k) => (k.profile = k.profile.filter((p) => p !== b.dataset.p)));
+    changed();
+  }
+  if (b.dataset.a === 'jgdel') {
+    const n = plan.kurse.filter((k) => k.jahrgangId === j.id).length;
+    if (!confirm(`Jahrgang ${j.name}${n ? ` mit ${n} Kursen` : ''} löschen?`)) return;
+    plan.jahrgaenge = plan.jahrgaenge.filter((x) => x !== j);
+    plan.kurse = plan.kurse.filter((k) => k.jahrgangId !== j.id);
+    plan.schueler = plan.schueler.filter((s) => s.jahrgangId !== j.id);
+    changed();
+  }
+});
+$('btnFachNeu').onclick = () => { plan.faecher.push({ id: P.uid('f'), name: 'Neues Fach', kuerzel: '', farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }); changed(); };
+$('btnFachStd').onclick = () => {
+  const std = [['Deutsch', 'De'], ['Mathematik', 'Ma'], ['Englisch', 'En'], ['Französisch', 'Fr'], ['Latein', 'La'], ['Spanisch', 'Sp'], ['Dänisch', 'Dä'],
+    ['Physik', 'Ph'], ['Chemie', 'Ch'], ['Biologie', 'Bi'], ['Informatik', 'If'], ['Geschichte', 'Ge'], ['Geographie', 'Geo'], ['Wirtschaft/Politik', 'WiPo'],
+    ['Philosophie', 'Phil'], ['Religion', 'Re'], ['Kunst', 'Ku'], ['Musik', 'Mu'], ['Sport', 'Spo']];
+  let n = 0;
+  for (const [name, kuerzel] of std) if (!plan.faecher.some((f) => f.name === name)) {
+    plan.faecher.push({ id: P.uid('f'), name, kuerzel, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }); n++;
+  }
+  changed(); toast(`${n} Fächer eingefügt.`);
+};
+$('fachTab').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr[data-id]'); const f = e.target.dataset.f; if (!tr || !f) return;
+  const fa = byId(plan.faecher, tr.dataset.id);
+  fa[f] = f === 'abstand' ? (e.target.value === '' ? null : +e.target.value) : e.target.value;
+  changed(false);
+});
+$('fachTab').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a=fdel]'); if (!b) return;
+  const id = b.closest('tr').dataset.id;
+  plan.faecher = plan.faecher.filter((f) => f.id !== id);
+  plan.kurse.forEach((k) => { if (k.fachId === id) k.fachId = ''; });
+  changed();
+});
+
+// ================= SPERRTERMINE =================
+function renderSperren() {
+  const list = [...plan.sperren].sort((a, b) => a.von.localeCompare(b.von));
+  $('sperrTab').innerHTML = `<tr><th>von</th><th>bis</th><th>Bezeichnung</th><th>gilt für</th><th></th></tr>` +
+    (list.length ? list.map((s) => `<tr data-id="${s.id}"><td><input type="date" data-f="von" value="${s.von}"></td>
+      <td><input type="date" data-f="bis" value="${s.bis || s.von}"></td>
+      <td><input data-f="grund" value="${esc(s.grund)}" class="wide"></td>
+      <td><button type="button" class="link" data-a="jg">${s.jahrgaenge?.length ? 'Jg. ' + s.jahrgaenge.map(jgName).join(', ') : 'alle Jahrgänge'}</button></td>
+      <td><button type="button" data-a="del">✕</button></td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">Noch keine Sperrtermine.</td></tr>');
+}
+$('btnSperreNeu').onclick = () => {
+  const d = plan.halbjahr.von || new Date().toISOString().slice(0, 10);
+  plan.sperren.push({ id: P.uid('s'), von: d, bis: d, grund: 'Blocktermin', jahrgaenge: [] }); changed();
+};
+$('btnFerienImport').onclick = async () => {
+  const f = await call('open-file', 'Ferien (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;
+  const { termine, warnings } = C.parseFerien(f.bytes);
+  let n = 0;
+  for (const t of termine) {
+    if (plan.sperren.some((s) => s.von === t.von && s.bis === t.bis)) continue;
+    plan.sperren.push({ id: P.uid('s'), ...t, jahrgaenge: [] }); n++;
+  }
+  changed(); toast(`${n} Termine importiert.${warnings.length ? ' ' + warnings.length + ' Zeilen übersprungen.' : ''}`);
+};
+$('sperrTab').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr[data-id]'); const f = e.target.dataset.f; if (!tr || !f) return;
+  const s = byId(plan.sperren, tr.dataset.id); s[f] = e.target.value;
+  if (f === 'von' && (!s.bis || s.bis < s.von)) s.bis = s.von;
+  changed(f !== 'grund');
+});
+$('sperrTab').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const s = byId(plan.sperren, b.closest('tr').dataset.id);
+  if (b.dataset.a === 'del') { plan.sperren = plan.sperren.filter((x) => x !== s); changed(); }
+  if (b.dataset.a === 'jg') dialog(`<h2>Gilt für</h2><p class="muted small">Keine Auswahl = alle Jahrgänge.</p>` +
+    plan.jahrgaenge.map((j) => `<label class="check"><input type="checkbox" name="j" value="${j.id}" ${s.jahrgaenge?.includes(j.id) ? 'checked' : ''}> Jahrgang ${esc(j.name)}</label>`).join(''),
+  (f) => { s.jahrgaenge = [...f.querySelectorAll('input[name=j]:checked')].map((x) => x.value); changed(); });
+});
+
+// ================= STUNDENPLAN / iCal =================
+function renderStundenplan() {
+  $('icalUrl').value = plan.ical.url || '';
+  $('rasterTab').innerHTML = `<tr><th>Std.</th><th>Beginn</th><th>Ende</th></tr>` + plan.raster.map((r, i) =>
+    `<tr data-i="${i}"><td>${r.nr}</td><td><input type="time" data-f="beginn" value="${r.beginn}"></td><td><input type="time" data-f="ende" value="${r.ende}"></td></tr>`).join('');
+  const g = plan.ical.gruppen || [];
+  $('btnIcalUebernehmen').hidden = !g.length;
+  const kOpt = (sel) => `<option value="">– nicht übernehmen –</option>` + plan.jahrgaenge.map((j) =>
+    `<optgroup label="Jahrgang ${esc(j.name)}">${plan.kurse.filter((k) => k.jahrgangId === j.id).map((k) => `<option value="${k.id}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+  $('icalTab').innerHTML = g.length ? `<tr><th>Titel im Kalender</th><th>Termine</th><th>Stunden</th><th>Kurs</th></tr>` + g.map((x, i) =>
+    `<tr data-i="${i}"><td>${esc(x.titel)}<br><small class="muted">${esc(x.info || '')}</small></td><td>${x.anzahl}</td><td>${esc(P.slotsText(x.slots))}</td><td><select>${kOpt(x.kursId)}</select></td></tr>`).join('') : '';
+}
+$('rasterTab').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+  plan.raster[+tr.dataset.i][e.target.dataset.f] = e.target.value; changed(false);
+});
+function icalVerarbeiten(text) {
+  const ev = I.parseIcs(text);
+  if (!ev.length) { toast('Keine Termine im Kalender gefunden.'); return; }
+  const gruppen = I.gruppieren(ev, plan.raster);
+  for (const g of gruppen) {
+    const t = g.titel.toLowerCase();
+    const k = plan.kurse.find((x) => x.icalTitel && x.icalTitel.toLowerCase() === t) || plan.kurse.find((x) => x.name.toLowerCase() === t);
+    g.kursId = k?.id || '';
+  }
+  plan.ical.gruppen = gruppen; changed();
+  toast(`${ev.length} Termine, ${gruppen.length} verschiedene Unterrichte gefunden.`);
+}
+$('btnIcalLaden').onclick = async () => {
+  plan.ical.url = $('icalUrl').value.trim();
+  const text = await call('ical-fetch', plan.ical.url); if (text) icalVerarbeiten(text);
+};
+$('btnIcsDatei').onclick = async () => {
+  const f = await call('open-file', 'iCal-Datei öffnen', ['ics', 'ical', 'ifb', 'icalendar'], 'iCal'); if (f) icalVerarbeiten(C.decode(f.bytes));
+};
+$('icalTab').addEventListener('change', (e) => {
+  const tr = e.target.closest('tr[data-i]'); if (tr) plan.ical.gruppen[+tr.dataset.i].kursId = e.target.value;
+});
+$('btnIcalUebernehmen').onclick = () => {
+  const neu = new Map();
+  for (const g of plan.ical.gruppen) if (g.kursId) {
+    const k = byId(plan.kurse, g.kursId); if (!k) continue;
+    neu.set(k.id, [...(neu.get(k.id) || []), ...g.slots]); k.icalTitel = g.titel;
+  }
+  for (const [id, slots] of neu) byId(plan.kurse, id).stundenplan = P.dedupSlots(slots);
+  changed(); toast(`Stunden für ${neu.size} Kurse übernommen.`);
+};
+
+// ================= REGELN =================
+function renderRegeln() {
+  $('hjN').value = plan.halbjahr.name || ''; $('hjVon').value = plan.halbjahr.von || ''; $('hjBis').value = plan.halbjahr.bis || '';
+  $('rgWoche').value = plan.regeln.maxProWoche; $('rgTag').value = plan.regeln.maxProTag;
+  $('rgAbstand').value = plan.regeln.abstandStandard; $('rgUnt').checked = !!plan.regeln.nurUnterrichtstage;
+}
+const bind = (id, fn) => $(id).addEventListener('change', (e) => { fn(e.target); changed(false); $('hjName').textContent = plan.halbjahr.name; });
+bind('hjN', (t) => (plan.halbjahr.name = t.value.trim()));
+bind('hjVon', (t) => (plan.halbjahr.von = t.value));
+bind('hjBis', (t) => (plan.halbjahr.bis = t.value));
+bind('rgWoche', (t) => (plan.regeln.maxProWoche = Math.max(1, +t.value || 1)));
+bind('rgTag', (t) => (plan.regeln.maxProTag = Math.max(1, +t.value || 1)));
+bind('rgAbstand', (t) => (plan.regeln.abstandStandard = Math.max(0, +t.value || 0)));
+bind('rgUnt', (t) => (plan.regeln.nurUnterrichtstage = t.checked));
+
+// ================= DATEI =================
+function laden(obj) {
+  const base = P.neuerPlan();
+  plan = { ...base, ...obj, regeln: { ...base.regeln, ...(obj.regeln || {}) }, halbjahr: { ...base.halbjahr, ...(obj.halbjahr || {}) }, ical: { ...base.ical, ...(obj.ical || {}) } };
+  ui.jg = ''; changed();
+}
+$('btnNeu').onclick = () => {
+  if (!confirm('Neue Planung beginnen? Jahrgänge, Profile, Fächer, Kurse und Stundenraster bleiben erhalten, Termine und Sperrtermine werden geleert.')) return;
+  plan.klausuren = []; plan.sperren = []; plan.halbjahr = { name: '', von: '', bis: '' }; ui.tab = 'regeln'; changed();
+};
+$('btnOeffnen').onclick = async () => {
+  const f = await call('open-file', 'Planung öffnen', ['json'], 'Klausurplanung'); if (!f) return;
+  try { laden(JSON.parse(C.decode(f.bytes))); toast('Geöffnet: ' + f.name); } catch { toast('Datei konnte nicht gelesen werden.'); }
+};
+$('btnSpeichern').onclick = async () => {
+  const f = await call('plan-save', plan, (plan.halbjahr.name || 'Klausurenplanung').replace(/[\\/:*?"<>|]/g, '-')); if (f) toast('Gespeichert: ' + f);
+};
+
+// ================= PDF =================
+$('btnPdf').onclick = () => {
+  if (!plan.klausuren.some((k) => k.datum)) { toast('Noch keine Klausuren mit Termin.'); return; }
+  dialog(`<h2>PDF exportieren</h2>
+    <label>Jahrgang <select name="jg">${jgOptions(ui.jg, true)}</select></label>
+    <label class="check"><input type="checkbox" name="kal" checked> Wochenübersicht (Kalender)</label>
+    <label class="check"><input type="checkbox" name="liste" checked> Terminliste</label>
+    <label class="check"><input type="checkbox" name="konf"> Konfliktliste anhängen</label>`,
+  async (f) => {
+    const jgs = f.jg.value ? [byId(plan.jahrgaenge, f.jg.value)] : plan.jahrgaenge;
+    const html = pdfHtml(jgs, { kal: f.kal.checked, liste: f.liste.checked, konf: f.konf.checked });
+    const name = `Klausurplan ${f.jg.value ? 'Jg ' + jgs[0].name + ' ' : ''}${plan.halbjahr.name || ''}`.trim().replace(/[\\/:*?"<>|]/g, '-');
+    const file = await call('export-pdf', html, name, true);
+    if (file) { toast('Gespeichert: ' + file); call('show-file', file); }
+  }, 'Exportieren');
+};
+
+function pdfHtml(jgs, opt) {
+  const kursMap = new Map(plan.kurse.map((k) => [k.id, k]));
+  const stand = new Date().toLocaleDateString('de-DE');
+  const titel = plan.halbjahr.name || `${P.fmt(plan.halbjahr.von)} – ${P.fmt(plan.halbjahr.bis)}`;
+  let body = '';
+  for (const jg of jgs) {
+    const kl = plan.klausuren.filter((x) => x.datum && kursMap.get(x.kursId)?.jahrgangId === jg.id)
+      .sort((a, b) => a.datum.localeCompare(b.datum) || (a.stunde || 0) - (b.stunde || 0));
+    if (!kl.length) continue;
+    const kopf = `<h1>Klausurplan Jahrgang ${esc(jg.name)}</h1><div class="meta">${esc(titel)} · Stand ${stand}</div>`;
+    const eintrag = (x) => { const k = kursMap.get(x.kursId); return `<div class="e" style="border-color:${farbe(k)}"><b>${esc(k.name)}</b> ${x.nr}.<br><small>${stdText(x)}</small></div>`; };
+    if (opt.kal) {
+      const byDay = new Map(); kl.forEach((x) => (byDay.get(x.datum) || byDay.set(x.datum, []).get(x.datum)).push(x));
+      let t = `<table class="kal"><tr><th>Woche</th>${[1, 2, 3, 4, 5].map((d) => `<th>${P.TAGE[d]}</th>`).join('')}</tr>`;
+      for (let w = P.wochenStart(plan.halbjahr.von); w <= plan.halbjahr.bis; w = P.addDays(w, 7)) {
+        t += `<tr><td class="kw">${P.fmt(w).slice(0, 6)}</td>`;
+        for (let i = 0; i < 5; i++) {
+          const d = P.addDays(w, i); const sp = P.gesperrt(plan, d, jg.id);
+          t += `<td class="${sp ? 'sp' : ''}"><span class="d">${d.slice(8)}.${d.slice(5, 7)}.</span>${sp ? ` <small>${esc(sp.grund)}</small>` : ''}${(byDay.get(d) || []).map(eintrag).join('')}</td>`;
+        }
+        t += '</tr>';
+      }
+      body += `<section>${kopf}${t}</table></section>`;
+    }
+    if (opt.liste) {
+      body += `<section>${kopf}<table class="liste"><tr><th>Datum</th><th>Tag</th><th>Stunden</th><th>Kurs</th><th>Fach</th><th>Lehrkraft</th><th>Profile</th><th>Nr.</th></tr>` +
+        kl.map((x) => { const k = kursMap.get(x.kursId); return `<tr><td>${P.fmt(x.datum)}</td><td>${P.TAGE[P.wochentag(x.datum)]}</td><td>${stdText(x)}</td><td><b>${esc(k.name)}</b></td><td>${esc(fach(k.fachId)?.name || '')}</td><td>${esc(k.lehrer || '')}</td><td>${esc(profilNamen(k))}</td><td>${x.nr}.</td></tr>`; }).join('') + '</table></section>';
+    }
+  }
+  if (opt.konf) {
+    const ids = new Set(plan.kurse.filter((k) => jgs.some((j) => j.id === k.jahrgangId)).map((k) => k.id));
+    const konf = P.pruefen(plan).filter((k) => k.art !== 'offen' && k.ids.some((id) => ids.has(byId(plan.klausuren, id)?.kursId)));
+    body += `<section><h1>Konflikte und Hinweise</h1><div class="meta">${esc(titel)} · Stand ${stand}</div>${konf.length ? '<ul>' + konf.map((k) => `<li>${esc(k.text)}</li>`).join('') + '</ul>' : '<p>Keine.</p>'}</section>`;
+  }
+  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><style>
+    body{font:9.5pt/1.3 "Segoe UI",system-ui,-apple-system,sans-serif;color:#1d2433;margin:0}
+    section{page-break-after:always} section:last-child{page-break-after:auto}
+    h1{font-size:16pt;color:#1f4e8c;margin:0} .meta{color:#6b7587;font-size:9pt;margin:2px 0 10px}
+    table{border-collapse:collapse;width:100%} th{background:#eef2f8;font-size:8.5pt;text-align:left}
+    th,td{border:1px solid #c9d1de;padding:3px 5px;vertical-align:top}
+    .kal td{height:48px;width:19%} .kal .kw{width:5%;color:#6b7587;font-size:8pt} .kal td.sp{background:#eceef2;color:#6b7587}
+    .kal .d{font-size:7.5pt;color:#6b7587} .e{border-left:4px solid;padding:1px 4px;margin-top:2px;background:#f7f9fc;font-size:8.5pt;page-break-inside:avoid}
+    .liste tr{page-break-inside:avoid} tr{page-break-inside:avoid}
+  </style></head><body>${body || '<p>Keine Klausuren mit Termin.</p>'}</body></html>`;
+}
+
+// ================= START =================
+(async () => {
+  const saved = await call('auto-load');
+  if (saved) laden(saved); else { ui.tab = 'regeln'; render(); }
+})();
