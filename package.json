@@ -1,6 +1,6 @@
 {
   "name": "klausurenplanung",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Klausuren im Schulhalbjahr planen",
   "main": "main.js",
   "scripts": {
