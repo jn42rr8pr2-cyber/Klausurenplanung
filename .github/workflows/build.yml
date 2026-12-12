@@ -12,8 +12,9 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest]  # Mac-Runner waren dauerhaft ausgelastet; bei Bedarf macos-15-intel ergänzen
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
