@@ -82,3 +82,4 @@ select, input, textarea { color: var(--text); background: var(--bg-card); }
 dialog { background: var(--bg-card); color: var(--text); }
 :root[data-theme=dark] button.primary:hover { background: #3a6db5; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) button.primary:hover { background: #3a6db5; } }
+button { white-space: nowrap; }

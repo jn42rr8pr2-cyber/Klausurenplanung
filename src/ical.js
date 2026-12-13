@@ -59,7 +59,9 @@
   }
 
   // Gruppen nach Titel (SUMMARY) -> Wochenmuster [{tag:1..5, stunde}]
+  // raster: Array oder Funktion (wochentag) -> Array
   function gruppieren(events, raster) {
+    const rf = typeof raster === 'function' ? raster : () => raster;
     const groups = new Map();
     for (const e of events) {
       const key = e.summary || '(ohne Titel)';
@@ -67,7 +69,7 @@
       g.anzahl++;
       const tag = weekday(e.start.datum);
       const endMin = e.end && e.end.min != null ? e.end.min : e.start.min + 45;
-      for (const st of stundenFuer(e.start.min, endMin, raster)) {
+      for (const st of stundenFuer(e.start.min, endMin, rf(tag))) {
         const k = `${tag}-${st}`; g.slots.set(k, (g.slots.get(k) || 0) + 1);
       }
       if (e.location) g.info.add(e.location);

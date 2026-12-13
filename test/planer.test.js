@@ -89,3 +89,31 @@ test('iCal: Wochenmuster aus Terminen', () => {
   assert.equal(g.length, 1);
   assert.equal(P.slotsText(g[0].slots), 'Mo 1-2, Do 3');
 });
+
+test('Raster: Freitag abweichend', () => {
+  const r = P.standardRaster();
+  assert.equal(r.length, 9);
+  assert.equal(P.rasterFuer(r, 5)[6].beginn, '13:15');
+  assert.equal(P.rasterFuer(r, 4)[6].beginn, '14:05');
+  const ev = I.parseIcs('BEGIN:VEVENT\nDTSTART:20270205T131500\nDTEND:20270205T140000\nSUMMARY:Bi\nEND:VEVENT');
+  const g = I.gruppieren(ev, (tag) => P.rasterFuer(r, tag));
+  assert.equal(P.slotsText(g[0].slots), 'Fr 7');
+});
+
+test('Untis-XML', () => {
+  const X = require('../src/untisxml');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><document><lessons>
+    <lesson id="LS_1"><lesson_subject id="SU_MA"/><lesson_teacher id="TR_BAR"/><lesson_classes id="CL_12"/><lesson_studentgroup id="SG_12ma1"/>
+      <times><time><assigned_day>1</assigned_day><assigned_period>1</assigned_period></time><time><assigned_day>1</assigned_day><assigned_period>2</assigned_period></time></times></lesson>
+    <lesson id="LS_2"><lesson_subject id="SU_MA"/><lesson_classes id="CL_12"/><lesson_studentgroup id="SG_12ma1"/>
+      <times><time><assigned_day>4</assigned_day><assigned_period>3</assigned_period></time></times></lesson>
+    <lesson id="LS_3"><lesson_subject id="SU_PH"/><lesson_classes id="CL_7A CL_7B"/>
+      <times><time><assigned_day>2</assigned_day><assigned_period>5</assigned_period></time></times></lesson>
+  </lessons></document>`;
+  const g = X.parseUntisXml(xml);
+  assert.equal(g.length, 2);
+  const ma = g.find((x) => x.titel === '12ma1');
+  assert.equal(P.slotsText(ma.slots), 'Mo 1-2, Do 3');
+  assert.equal(ma.info, 'BAR');
+  assert.ok(g.find((x) => x.titel === 'PH 7A 7B'));
+});
