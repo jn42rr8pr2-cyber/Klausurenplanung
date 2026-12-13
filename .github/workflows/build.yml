@@ -25,6 +25,9 @@ jobs:
       - name: Signatur-Datum setzen
         shell: bash
         run: sed -i.bak "s/SIGNATUR_DATUM = '[0-9-]*'/SIGNATUR_DATUM = '$(git log -1 --format=%cs)'/" renderer/signatur.js && rm renderer/signatur.js.bak
+      - name: Signatur-Version setzen
+        shell: bash
+        run: sed -i.bak "s/SIGNATUR_VERSION = '[0-9.]*'/SIGNATUR_VERSION = '$(node -p "require('./package.json').version")'/" renderer/signatur.js && rm renderer/signatur.js.bak
       - run: npm test
       - name: Version lesen
         id: v
