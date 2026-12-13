@@ -22,7 +22,7 @@
   <button data-tab="kurse">Kurse</button>
   <button data-tab="stamm">Jahrgänge, Profile &amp; Fächer</button>
   <button data-tab="sperren">Sperrtermine</button>
-  <button data-tab="stundenplan">Stundenplan / iCal</button>
+  <button data-tab="stundenplan">Stundenplan</button>
   <button data-tab="regeln">Halbjahr &amp; Regeln</button>
 </nav>
 
@@ -80,14 +80,17 @@
   <section id="tab-stundenplan" class="tab" hidden>
     <div class="cols">
       <div class="card grow">
+        <h2>Stundenplan importieren</h2>
+        <p class="row"><button id="btnXmlDatei" class="primary">Untis-XML-Datei …</button><span class="muted small">XML-Export aus Untis (vom Admin)</span></p>
         <h2>iCal-Abo (z. B. WebUntis)</h2>
         <p class="muted small">WebUntis: Profil → Freigaben → iCal-Abo, Link kopieren. Alternativ eine .ics-Datei laden.</p>
         <div class="row"><input id="icalUrl" class="wide" placeholder="https://… oder webcal://…"><button id="btnIcalLaden" class="primary">Laden</button><button id="btnIcsDatei">.ics-Datei …</button></div>
-        <p class="muted small">Gefundene Unterrichte: Kurs zuordnen und „Übernehmen“ setzt die Stunden beim Kurs.</p>
+        <p class="muted small">Gefundene Unterrichte (aus XML oder iCal): Kurs zuordnen und „Übernehmen“ setzt die Stunden beim Kurs.</p>
         <table id="icalTab" class="edit"></table>
         <button id="btnIcalUebernehmen" hidden class="primary">Zuordnungen übernehmen</button>
       </div>
-      <div class="card"><h2>Stundenraster</h2><table id="rasterTab" class="edit"></table></div>
+      <div class="card"><h2>Stundenraster</h2><p class="muted small">Freitag nur ausfüllen, wenn die Zeiten abweichen.</p><table id="rasterTab" class="edit"></table>
+        <button id="btnRasterPlus">+ Stunde</button> <button id="btnRasterStd">Standardzeiten wiederherstellen</button></div>
     </div>
   </section>
 
@@ -111,6 +114,7 @@
 
 <script src="../src/csv.js"></script>
 <script src="../src/ical.js"></script>
+<script src="../src/untisxml.js"></script>
 <script src="../src/planer.js"></script>
 <script src="app.js"></script>
 <script src="signatur.js"></script>

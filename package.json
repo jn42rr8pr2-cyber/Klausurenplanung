@@ -1,6 +1,6 @@
 {
   "name": "klausurenplanung",
-  "version": "0.2.2",
+  "version": "0.3.1",
   "description": "Klausuren im Schulhalbjahr planen",
   "main": "main.js",
   "scripts": {
@@ -49,10 +49,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
+    "copyright": "© 2026 Felix Bartels · erstellt mit Claude Opus 5.5",
     "directories": {
       "buildResources": "build"
-    },
-    "copyright": "© 2026 Felix Bartels · erstellt mit Claude Opus 5.5"
+    }
   },
   "devDependencies": {
     "electron": "^45.7.0",
