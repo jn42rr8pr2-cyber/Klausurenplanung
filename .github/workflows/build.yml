@@ -12,8 +12,9 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest]  # Mac-Runner waren dauerhaft ausgelastet; bei Bedarf macos-15-intel ergänzen
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +22,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - name: Signatur-Datum setzen
+        shell: bash
+        run: sed -i.bak "s/SIGNATUR_DATUM = '[0-9-]*'/SIGNATUR_DATUM = '$(git log -1 --format=%cs)'/" renderer/signatur.js && rm renderer/signatur.js.bak
       - run: npm test
       - name: Version lesen
         id: v
