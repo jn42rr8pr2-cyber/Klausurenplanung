@@ -6,7 +6,7 @@ Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbja
 - Regeln: max. Klausuren je Schüler/in pro Woche und Tag, Mindestabstand je Fach/Kurs
 - Sperrtermine: Ferien per CSV (`von;bis;Bezeichnung`), Blocktermine von Hand, optional nur für einzelne Jahrgänge
 - Kurslisten per CSV (`Kurs;Nachname;Vorname;Profil`) – verhindert Überschneidungen bei gemeinsamen Schülern
-- Stundenplan per iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
+- Stundenplan per Untis-XML, iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
 - Automatischer Verteilungsvorschlag, danach Verschieben per Ziehen; Konflikte werden angezeigt
 - PDF-Export (Wochenübersicht + Terminliste je Jahrgang)
 

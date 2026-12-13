@@ -13,11 +13,20 @@
   const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 
   // ---------- Standarddaten ----------
+  // Stundenraster Gymnasium Lütjenburg; freitags beginnen Stunde 7–9 früher (keine Mittagspause)
+  function standardRaster() {
+    return [
+      ['07:55', '08:40'], ['08:45', '09:30'], ['09:45', '10:30'], ['10:35', '11:20'], ['11:35', '12:20'],
+      ['12:25', '13:10'], ['14:05', '14:50', '13:15', '14:00'], ['14:50', '15:35', '14:05', '14:50'], ['15:40', '16:25', '14:50', '15:35']
+    ].map(([beginn, ende, frBeginn = '', frEnde = ''], i) => ({ nr: i + 1, beginn, ende, frBeginn, frEnde }));
+  }
+  // Raster für einen Wochentag (1=Mo … 5=Fr), Freitags-Abweichungen berücksichtigt
+  function rasterFuer(raster, tag) {
+    return raster.map((r) => (tag === 5 && r.frBeginn ? { nr: r.nr, beginn: r.frBeginn, ende: r.frEnde || r.ende } : { nr: r.nr, beginn: r.beginn, ende: r.ende }));
+  }
+
   function neuerPlan() {
-    const raster = [
-      ['07:45', '08:30'], ['08:30', '09:15'], ['09:35', '10:20'], ['10:20', '11:05'], ['11:25', '12:10'],
-      ['12:10', '12:55'], ['13:40', '14:25'], ['14:25', '15:10'], ['15:15', '16:00'], ['16:00', '16:45']
-    ].map(([beginn, ende], i) => ({ nr: i + 1, beginn, ende }));
+    const raster = standardRaster();
     return {
       version: 1,
       halbjahr: { name: '', von: '', bis: '' },
@@ -276,7 +285,7 @@
   }
 
   const api = {
-    neuerPlan, uid, klausurenAbgleichen, vorschlag, pruefen, schultage, teilnehmer, ueberschneidung,
+    neuerPlan, standardRaster, rasterFuer, uid, klausurenAbgleichen, vorschlag, pruefen, schultage, teilnehmer, ueberschneidung,
     slotsAusText, slotsText, dedupSlots, startStunde, gesperrt, abstandVon, dauerVon, lageVon,
     addDays, diffDays, wochentag, wochenStart, fmt, TAGE
   };

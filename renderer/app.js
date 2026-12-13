@@ -33,9 +33,15 @@ const profilNamen = (kurs) => {
   if (!kurs.profile?.length) return 'alle';
   return kurs.profile.map((p) => byId(jg?.profile || [], p)?.name || '?').join(', ');
 };
-const stdText = (kl) => {
+const stdText = (kl, mitZeit) => {
   const s = kl.stunde || 1, d = P.dauerVon(plan, kl);
-  return `${s}.–${s + d - 1}. Std.`;
+  let t = `${s}.–${s + d - 1}. Std.`;
+  if (mitZeit && kl.datum) {
+    const r = P.rasterFuer(plan.raster, P.wochentag(kl.datum));
+    const a = r.find((x) => x.nr === s), b = r.find((x) => x.nr === s + d - 1);
+    if (a) t += ` (${a.beginn}–${(b || r[r.length - 1]).ende})`;
+  }
+  return t;
 };
 
 // ---------- Tabs ----------
@@ -62,7 +68,7 @@ function renderPlanung() {
     const k = kursMap.get(kl.kursId);
     const cls = schwerIds.has(kl.id) ? 'bad' : warnIds.has(kl.id) ? 'warn' : '';
     return `<div class="chip ${cls}" draggable="true" data-id="${kl.id}" style="--c:${farbe(k)}" title="${esc(k.name)} · ${kl.nr}. Klausur · ${P.dauerVon(plan, kl)} Std. · Jg. ${esc(jgName(k.jahrgangId))}">
-      <b>${esc(k.name)}</b> <span>${kl.nr}.</span>${kl.fixiert ? ' 🔒' : ''}<small>${kl.datum ? stdText(kl) : P.dauerVon(plan, kl) + ' Std.'}${ui.jg ? '' : ' · ' + esc(jgName(k.jahrgangId))}</small></div>`;
+      <b>${esc(k.name)}</b> <span>${kl.nr}.</span>${kl.fixiert ? ' 🔒' : ''}<small>${kl.datum ? stdText(kl, true) : P.dauerVon(plan, kl) + ' Std.'}${ui.jg ? '' : ' · ' + esc(jgName(k.jahrgangId))}</small></div>`;
   };
 
   const { von, bis } = plan.halbjahr;
@@ -167,7 +173,7 @@ function dialog(html, onOk, okText = 'Übernehmen') {
 
 function klausurDialog(kl) {
   const k = byId(plan.kurse, kl.kursId);
-  const stdOpt = plan.raster.map((r) => `<option value="${r.nr}" ${r.nr === (kl.stunde || P.startStunde(plan, k, kl.datum || '2000-01-03') || 1) ? 'selected' : ''}>${r.nr}. Stunde (${r.beginn})</option>`).join('');
+  const stdOpt = P.rasterFuer(plan.raster, kl.datum ? P.wochentag(kl.datum) : 1).map((r) => `<option value="${r.nr}" ${r.nr === (kl.stunde || P.startStunde(plan, k, kl.datum || '2000-01-03') || 1) ? 'selected' : ''}>${r.nr}. Stunde (${r.beginn})</option>`).join('');
   dialog(`<h2>${esc(k.name)} – ${kl.nr}. Klausur</h2>
     <p class="muted small">Jahrgang ${esc(jgName(k.jahrgangId))} · Unterricht: ${esc(P.slotsText(k.stundenplan) || 'nicht hinterlegt')}</p>
     <label>Datum <input type="date" name="datum" value="${kl.datum || ''}"></label>
@@ -390,8 +396,9 @@ $('sperrTab').addEventListener('click', (e) => {
 // ================= STUNDENPLAN / iCal =================
 function renderStundenplan() {
   $('icalUrl').value = plan.ical.url || '';
-  $('rasterTab').innerHTML = `<tr><th>Std.</th><th>Beginn</th><th>Ende</th></tr>` + plan.raster.map((r, i) =>
-    `<tr data-i="${i}"><td>${r.nr}</td><td><input type="time" data-f="beginn" value="${r.beginn}"></td><td><input type="time" data-f="ende" value="${r.ende}"></td></tr>`).join('');
+  $('rasterTab').innerHTML = `<tr><th>Std.</th><th>Beginn</th><th>Ende</th><th>Fr Beginn</th><th>Fr Ende</th><th></th></tr>` + plan.raster.map((r, i) =>
+    `<tr data-i="${i}"><td>${r.nr}</td>${['beginn', 'ende', 'frBeginn', 'frEnde'].map((f) => `<td><input type="time" data-f="${f}" value="${r[f] || ''}"></td>`).join('')}
+    <td>${i === plan.raster.length - 1 ? '<button type="button" data-a="del">✕</button>' : ''}</td></tr>`).join('');
   const g = plan.ical.gruppen || [];
   $('btnIcalUebernehmen').hidden = !g.length;
   const kOpt = (sel) => `<option value="">– nicht übernehmen –</option>` + plan.jahrgaenge.map((j) =>
@@ -403,17 +410,34 @@ $('rasterTab').addEventListener('change', (e) => {
   const tr = e.target.closest('tr[data-i]'); if (!tr) return;
   plan.raster[+tr.dataset.i][e.target.dataset.f] = e.target.value; changed(false);
 });
+$('rasterTab').addEventListener('click', (e) => {
+  if (e.target.dataset.a === 'del') { plan.raster.pop(); changed(); }
+});
+$('btnRasterPlus').onclick = () => {
+  const l = plan.raster[plan.raster.length - 1];
+  plan.raster.push({ nr: plan.raster.length + 1, beginn: l?.ende || '08:00', ende: l?.ende || '08:45', frBeginn: '', frEnde: '' }); changed();
+};
+$('btnRasterStd').onclick = () => { plan.raster = P.standardRaster(); changed(); toast('Standardzeiten eingetragen.'); };
 function icalVerarbeiten(text) {
   const ev = I.parseIcs(text);
   if (!ev.length) { toast('Keine Termine im Kalender gefunden.'); return; }
-  const gruppen = I.gruppieren(ev, plan.raster);
+  gruppenZuordnen(I.gruppieren(ev, (tag) => P.rasterFuer(plan.raster, tag)));
+  toast(`${ev.length} Termine, ${plan.ical.gruppen.length} verschiedene Unterrichte gefunden.`);
+}
+$('btnXmlDatei').onclick = async () => {
+  const f = await call('open-file', 'Untis-XML öffnen', ['xml'], 'XML'); if (!f) return;
+  const g = window.KpUntisXml.parseUntisXml(C.decode(f.bytes));
+  if (!g.length) { toast('In der Datei wurden keine Unterrichte mit Tag/Stunde gefunden.'); return; }
+  gruppenZuordnen(g);
+  toast(`${g.length} verschiedene Unterrichte gefunden. Bitte Kurse zuordnen und übernehmen.`);
+};
+function gruppenZuordnen(gruppen) {
   for (const g of gruppen) {
     const t = g.titel.toLowerCase();
     const k = plan.kurse.find((x) => x.icalTitel && x.icalTitel.toLowerCase() === t) || plan.kurse.find((x) => x.name.toLowerCase() === t);
     g.kursId = k?.id || '';
   }
   plan.ical.gruppen = gruppen; changed();
-  toast(`${ev.length} Termine, ${gruppen.length} verschiedene Unterrichte gefunden.`);
 }
 $('btnIcalLaden').onclick = async () => {
   plan.ical.url = $('icalUrl').value.trim();
@@ -454,6 +478,7 @@ bind('rgUnt', (t) => (plan.regeln.nurUnterrichtstage = t.checked));
 function laden(obj) {
   const base = P.neuerPlan();
   plan = { ...base, ...obj, regeln: { ...base.regeln, ...(obj.regeln || {}) }, halbjahr: { ...base.halbjahr, ...(obj.halbjahr || {}) }, ical: { ...base.ical, ...(obj.ical || {}) } };
+  if (plan.raster.length === 10 && plan.raster[0].beginn === '07:45' && plan.raster[9].ende === '16:45') plan.raster = P.standardRaster();
   ui.jg = ''; changed();
 }
 $('btnNeu').onclick = () => {
@@ -495,7 +520,7 @@ function pdfHtml(jgs, opt) {
       .sort((a, b) => a.datum.localeCompare(b.datum) || (a.stunde || 0) - (b.stunde || 0));
     if (!kl.length) continue;
     const kopf = `<h1>Klausurplan Jahrgang ${esc(jg.name)}</h1><div class="meta">${esc(titel)} · Stand ${stand}</div>`;
-    const eintrag = (x) => { const k = kursMap.get(x.kursId); return `<div class="e" style="border-color:${farbe(k)}"><b>${esc(k.name)}</b> ${x.nr}.<br><small>${stdText(x)}</small></div>`; };
+    const eintrag = (x) => { const k = kursMap.get(x.kursId); return `<div class="e" style="border-color:${farbe(k)}"><b>${esc(k.name)}</b> ${x.nr}.<br><small>${stdText(x, true)}</small></div>`; };
     if (opt.kal) {
       const byDay = new Map(); kl.forEach((x) => (byDay.get(x.datum) || byDay.set(x.datum, []).get(x.datum)).push(x));
       let t = `<table class="kal"><tr><th>Woche</th>${[1, 2, 3, 4, 5].map((d) => `<th>${P.TAGE[d]}</th>`).join('')}</tr>`;
@@ -511,7 +536,7 @@ function pdfHtml(jgs, opt) {
     }
     if (opt.liste) {
       body += `<section>${kopf}<table class="liste"><tr><th>Datum</th><th>Tag</th><th>Stunden</th><th>Kurs</th><th>Fach</th><th>Lehrkraft</th><th>Profile</th><th>Nr.</th></tr>` +
-        kl.map((x) => { const k = kursMap.get(x.kursId); return `<tr><td>${P.fmt(x.datum)}</td><td>${P.TAGE[P.wochentag(x.datum)]}</td><td>${stdText(x)}</td><td><b>${esc(k.name)}</b></td><td>${esc(fach(k.fachId)?.name || '')}</td><td>${esc(k.lehrer || '')}</td><td>${esc(profilNamen(k))}</td><td>${x.nr}.</td></tr>`; }).join('') + '</table></section>';
+        kl.map((x) => { const k = kursMap.get(x.kursId); return `<tr><td>${P.fmt(x.datum)}</td><td>${P.TAGE[P.wochentag(x.datum)]}</td><td>${stdText(x, true)}</td><td><b>${esc(k.name)}</b></td><td>${esc(fach(k.fachId)?.name || '')}</td><td>${esc(k.lehrer || '')}</td><td>${esc(profilNamen(k))}</td><td>${x.nr}.</td></tr>`; }).join('') + '</table></section>';
     }
   }
   if (opt.konf) {
