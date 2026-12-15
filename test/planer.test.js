@@ -183,7 +183,7 @@ test('Gleiche Fächer mit parallelem Unterricht schreiben gekoppelt', () => {
   plan.jahrgaenge = [{ id: 'j', name: '12', profile: [{ id: 'a', name: 'BI' }, { id: 'b', name: 'GEO' }] }];
   plan.faecher = [{ id: 'ma', name: 'Mathematik' }, { id: 'de', name: 'Deutsch' }];
   const kurs = (id, fachId, sp) => ({ id, name: id, jahrgangId: 'j', fachId, profile: [], schueler: [], stundenplan: P.slotsAusText(sp), anzahl: 2, dauer: 2, lage: 'frei' });
-  plan.kurse = [kurs('MA1', 'ma', 'Di 1-2, Fr 3'), kurs('MA2', 'ma', 'Di 1-2'), kurs('MA3', 'ma', 'Mi 1'), kurs('DE1', 'de', 'Mo 1-2, Di 5'), kurs('DE2', 'de', 'Mo 1')];
+  plan.kurse = [kurs('MA1', 'ma', 'Di 1-2, Fr 3'), kurs('MA2', 'ma', 'Di 1-2'), kurs('MA3', 'ma', 'Mi 1'), kurs('DE1', 'de', 'Mo 1-2, Di 5'), kurs('DE2', 'de', 'Mo 1-2')];
   P.vorschlag(plan, { alleNeu: true });
   const kl = (k, nr) => plan.klausuren.find((x) => x.kursId === k && x.nr === nr);
   for (const nr of [1, 2]) {
@@ -233,4 +233,19 @@ test('Oberstufen-Vorgabe Klausurenanzahl', () => {
   assert.equal(V.anzahl(11, 2, 'BI', ['GEO', 'WP'], false).n, 1);
   assert.equal(V.anzahl(12, 1, 'PS', [], false).n, 0);
   assert.equal(V.anzahl(12, 1, 'GEO', ['WP', 'KU'], false).n, 0);
+});
+
+test('Kopplung nur, wenn alle Klausurstunden parallel liegen', () => {
+  const plan = P.neuerPlan();
+  plan.halbjahr = { von: '2027-02-01', bis: '2027-06-30' };
+  plan.jahrgaenge = [{ id: 'j', name: '12', profile: [] }];
+  plan.faecher = [{ id: 'ma', name: 'Mathematik' }];
+  const kurs = (id, sp, dauer) => ({ id, name: id, jahrgangId: 'j', fachId: 'ma', profile: [], schueler: [], stundenplan: P.slotsAusText(sp), anzahl: 1, dauer, lage: 'frei' });
+  plan.kurse = [kurs('A', 'Mi 6, Fr 3-4', 2), kurs('B', 'Mi 6, Fr 3', 2), kurs('C', 'Mi 5-6, Fr 3-4', 2)];
+  const g = P.fachGruppen(plan);
+  assert.equal(g.get('A').key, g.get('C').key);           // Fr 3-4 gemeinsam
+  assert.ok(!g.has('B'));                                  // nur 1 gemeinsame Stunde am Stück
+  assert.deepEqual(g.get('A').slots, [{ tag: 5, stunde: 3 }]);
+  plan.kurse[2].dauer = 3;                                 // 3 Stunden nötig -> keine Kopplung mehr
+  assert.equal(P.fachGruppen(plan).size, 0);
 });

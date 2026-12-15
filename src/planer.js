@@ -156,19 +156,34 @@
   function fachGruppen(plan) {
     const out = new Map();
     if (plan.regeln.fachGleicherTag === false) return out;
+    // Startstunden, ab denen alle gemeinsamen Stunden für d Stunden am Stück reichen
+    const starts = (set, d) => {
+      const res = [];
+      for (const x of set) {
+        const [tag, st] = x.split('-').map(Number);
+        let ok = true; for (let i = 1; i < d; i++) if (!set.has(tag + '-' + (st + i))) { ok = false; break; }
+        if (ok) res.push({ tag, stunde: st });
+      }
+      return res.sort((a, b) => a.tag - b.tag || a.stunde - b.stunde);
+    };
     const groups = [];
     const kurse = [...plan.kurse].filter((k) => k.fachId && (k.stundenplan || []).length && (+k.anzahl || 0) > 0)
       .sort((a, b) => a.name.localeCompare(b.name));
     for (const k of kurse) {
       const ks = new Set(k.stundenplan.map((x) => x.tag + '-' + x.stunde));
-      const g = groups.find((g) => g.jg === k.jahrgangId && g.fach === k.fachId && [...g.slots].some((x) => ks.has(x)));
-      if (g) { g.slots = new Set([...g.slots].filter((x) => ks.has(x))); g.kurse.push(k.id); }
-      else groups.push({ jg: k.jahrgangId, fach: k.fachId, slots: ks, kurse: [k.id] });
+      const dk = +k.dauer || 2;
+      const g = groups.find((g) => {
+        if (g.jg !== k.jahrgangId || g.fach !== k.fachId) return false;
+        const common = new Set([...g.slots].filter((x) => ks.has(x)));
+        return starts(common, Math.max(g.dauer, dk)).length > 0;   // alle nötigen Stunden parallel
+      });
+      if (g) { g.slots = new Set([...g.slots].filter((x) => ks.has(x))); g.dauer = Math.max(g.dauer, dk); g.kurse.push(k.id); }
+      else groups.push({ jg: k.jahrgangId, fach: k.fachId, slots: ks, dauer: dk, kurse: [k.id] });
     }
     groups.forEach((g, i) => {
       if (g.kurse.length < 2) return;
-      const slots = [...g.slots].map((x) => { const [tag, stunde] = x.split('-').map(Number); return { tag, stunde }; });
-      g.kurse.forEach((id) => out.set(id, { key: 'G' + i, slots }));
+      const st = starts(g.slots, g.dauer);
+      g.kurse.forEach((id) => out.set(id, { key: 'G' + i, slots: st, dauer: g.dauer }));
     });
     return out;
   }
