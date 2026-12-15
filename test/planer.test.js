@@ -214,3 +214,8 @@ test('Schülerlisten ohne Überschneidung -> kein Konflikt (auch verschiedene F�
   const k = P.pruefen(plan).filter((x) => x.art === 'tag');
   assert.equal(k.length, 1); assert.match(k[0].text, /c, d/i);
 });
+
+test('GPU001: BI und bi sind verschiedene Kurse', () => {
+  const g = C.parseGpu001('231,"13 BI","Sd","BI","ntw5",1,6,,\n242,"13 GEO","Ra","bi","ntw2",1,6,,\n242,"13 GE","Ra","bi","ntw2",1,6,,\n');
+  assert.deepEqual(g.map((x) => [x.titel, x.lehrer, x.klassen.join(',')]), [['13 bi', 'Ra', '13 GEO,13 GE'], ['13 BI', 'Sd', '13 BI']]);
+});

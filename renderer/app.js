@@ -329,6 +329,8 @@ function fachRaten(text) {
   return null;
 }
 function kursFinden(name, jgName) {
+  const exakt = plan.kurse.filter((k) => k.name === name || k.untisName === name || k.untisName === String(name).replace(/\s*\((\S+)\)$/, ':$1'));
+  if (exakt.length) return exakt.find((k) => !jgName || jgName === byId(plan.jahrgaenge, k.jahrgangId)?.name) || exakt[0];
   for (const genau of [true, false]) {
     const key = C.kursSchluessel(name, genau);
     const treffer = plan.kurse.filter((k) => C.kursSchluessel(k.name, genau) === key);
@@ -531,11 +533,11 @@ $('btnXmlDatei').onclick = async () => {
 function gpuKurs(g, belegt = new Set()) {
   for (const genau of [true, false]) {
     const key = C.kursSchluessel(g.kurs, genau);
-    const k0 = plan.kurse.find((k) => !belegt.has(k.id) && C.kursSchluessel(k.name, genau) === key && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang);
+    const k0 = plan.kurse.find((k) => !belegt.has(k.id) && (!k.untisName || k.untisName === g.kurs) && C.kursSchluessel(k.name, genau) === key && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang);
     if (k0) return k0;
   }
   const fl = g.fach.toLowerCase(), ll = (g.lehrer || '').toLowerCase();
-  const kand = plan.kurse.filter((k) => !belegt.has(k.id) && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang).filter((k) => {
+  const kand = plan.kurse.filter((k) => !belegt.has(k.id) && (!k.untisName || k.untisName === g.kurs) && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang).filter((k) => {
     const f = fach(k.fachId);
     const fachOk = (f && ((f.kuerzel || '').toLowerCase() === fl || f.name.toLowerCase() === fl)) ||
       k.name.toLowerCase().split(/[\s\d_]+/).includes(fl);
@@ -575,8 +577,15 @@ function gpuImport(bytes) {
     const belegt = new Set(), treffer = new Map();
     const gew = gruppen.filter((x) => wahl.includes(x.jahrgang));
     // erst exakte Namensgleichheit, dann lockere Zuordnung – jeder Kurs nur einmal
-    for (const g of gew) { const key = C.kursSchluessel(g.kurs, true);
-      const k = plan.kurse.find((x) => !belegt.has(x.id) && C.kursSchluessel(x.name, true) === key && byId(plan.jahrgaenge, x.jahrgangId)?.name === g.jahrgang);
+    const imJg = (x, g) => byId(plan.jahrgaenge, x.jahrgangId)?.name === g.jahrgang;
+    const anzeige = (g) => g.kurs.replace(/:(\S+)$/, ' ($1)');
+    // 1. exakt (Groß-/Kleinschreibung zählt: "13 BI" ≠ "13 bi")
+    for (const g of gew) {
+      const k = plan.kurse.find((x) => !belegt.has(x.id) && imJg(x, g) && (x.untisName === g.kurs || x.name === g.kurs || x.name === anzeige(g)));
+      if (k) { belegt.add(k.id); treffer.set(g, k); } }
+    // 2. ohne Groß-/Kleinschreibung, Zusätze wie (eA)/:eA gleichwertig
+    for (const g of gew) if (!treffer.has(g)) { const key = C.kursSchluessel(g.kurs, true);
+      const k = plan.kurse.find((x) => !belegt.has(x.id) && imJg(x, g) && !x.untisName && C.kursSchluessel(x.name, true) === key);
       if (k) { belegt.add(k.id); treffer.set(g, k); } }
     for (const g of gew) if (!treffer.has(g)) { const k = gpuKurs(g, belegt); if (k) { belegt.add(k.id); treffer.set(g, k); } }
     for (const g of gew) {

@@ -176,7 +176,7 @@
       // Sek I ("7b"): Kurs = Fach + Klasse.
       const oberstufe = /^\s*\d{1,2}\s+\S/.test(klasse);
       const kurs = oberstufe ? `${jahrgang} ${fach}` : `${fach} ${klasse}`;
-      const key = kurs.toLowerCase();
+      const key = kurs; // Groß-/Kleinschreibung unterscheidet Kurse ("BI" ≠ "bi")
       const g = map.get(key) || { kurs, jahrgang, fach, lehrer: '', lehrerListe: [], klassen: [], unr: [], slots: [], raeume: {} };
       if (raum) g.raeume[raum] = (g.raeume[raum] || 0) + 1;
       if (lehrer && !g.lehrerListe.includes(lehrer)) g.lehrerListe.push(lehrer);
