@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['claude/**']
 
 # Standard: nur lesen. Schreibrecht nur im Release-Job.
 permissions:
@@ -22,11 +21,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: SheetJS-Paket (Prüfsumme)
-        shell: bash
-        run: |
-          curl -fsSL https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz -o /tmp/xlsx.tgz
-          echo "sha512-$(openssl dgst -sha512 -binary /tmp/xlsx.tgz | openssl base64 -A)"
       - run: npm ci
       - name: SheetJS-Version prüfen
         run: node -e "const v=require('xlsx').version; if (v !== '0.20.3') { console.error('xlsx ' + v); process.exit(1) } console.log('xlsx', v)"
