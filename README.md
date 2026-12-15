@@ -9,6 +9,7 @@ Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbja
 - Kurslisten aus Excel (ein Tabellenblatt je Kurs)
 - Alle Importe/Exporte im Reiter „Import / Export“ (GPU001.TXT legt Kurse direkt an) (`Kurs;Nachname;Vorname;Profil`) – verhindert Überschneidungen bei gemeinsamen Schülern
 - Stundenplan per Untis GPU001.TXT (Kurs = Jahrgang + Fach-Spalte, z. B. „11 MA1“; Sek I = Fach + Klasse), Untis-XML, iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
+- Gleiche Fächer eines Jahrgangs schreiben standardmäßig am gleichen Tag (abschaltbar)
 - Automatischer Verteilungsvorschlag, danach Verschieben per Ziehen; Konflikte werden angezeigt
 - PDF-Export (Wochenübersicht + Terminliste je Jahrgang)
 - Untis-Export GPU017.TXT (Name; ID; Text; Datum; von; bis; Kurse; Unterrichtsnummern; Schüler; Aufsicht; Räume)

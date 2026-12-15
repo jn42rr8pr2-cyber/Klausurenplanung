@@ -154,14 +154,26 @@ document.addEventListener('drop', (e) => {
   const t = e.target.closest?.('.droptarget'); if (!t) return;
   e.preventDefault(); t.classList.remove('over');
   const kl = byId(plan.klausuren, e.dataTransfer.getData('text/plain')); if (!kl) return;
-  setzeTermin(kl, t.dataset.datum || null);
+  const gruppe = e.altKey ? [kl] : fachGruppe(kl);
+  gruppe.forEach((x) => setzeTermin(x, t.dataset.datum || null, false));
+  changed();
+  if (gruppe.length > 1) toast(`${gruppe.length} Klausuren der Fachgruppe verschoben (Alt gedrückt halten = nur diese eine).`);
 });
-function setzeTermin(kl, datum) {
+// Klausuren gleicher Nummer im selben Fach und Jahrgang (vom Vorschlag gemeinsam gelegt)
+function fachGruppe(kl) {
+  const k = byId(plan.kurse, kl.kursId);
+  if (plan.regeln.fachGleicherTag === false || !k?.fachId) return [kl];
+  return plan.klausuren.filter((x) => {
+    const kx = byId(plan.kurse, x.kursId);
+    return x.nr === kl.nr && kx && kx.fachId === k.fachId && kx.jahrgangId === k.jahrgangId && x.datum === kl.datum;
+  });
+}
+function setzeTermin(kl, datum, neuZeichnen = true) {
   const k = byId(plan.kurse, kl.kursId);
   kl.datum = datum;
   kl.stunde = datum ? (P.startStunde(plan, k, datum) || kl.stunde || 1) : null;
   kl.fixiert = !!datum;
-  changed();
+  if (neuZeichnen) changed();
 }
 $('kalender').addEventListener('click', klickChip);
 $('offen').addEventListener('click', klickChip);
@@ -634,7 +646,7 @@ $('btnIcalUebernehmen').onclick = () => {
 function renderRegeln() {
   $('hjN').value = plan.halbjahr.name || ''; $('hjVon').value = plan.halbjahr.von || ''; $('hjBis').value = plan.halbjahr.bis || '';
   $('rgWoche').value = plan.regeln.maxProWoche; $('rgTag').value = plan.regeln.maxProTag;
-  $('rgAbstand').value = plan.regeln.abstandStandard; $('rgUnt').checked = !!plan.regeln.nurUnterrichtstage;
+  $('rgAbstand').value = plan.regeln.abstandStandard; $('rgUnt').checked = !!plan.regeln.nurUnterrichtstage; $('rgFach').checked = plan.regeln.fachGleicherTag !== false;
 }
 const bind = (id, fn) => $(id).addEventListener('change', (e) => { fn(e.target); changed(false); $('hjName').textContent = plan.halbjahr.name; });
 bind('hjN', (t) => (plan.halbjahr.name = t.value.trim()));
@@ -644,6 +656,7 @@ bind('rgWoche', (t) => (plan.regeln.maxProWoche = Math.max(1, +t.value || 1)));
 bind('rgTag', (t) => (plan.regeln.maxProTag = Math.max(1, +t.value || 1)));
 bind('rgAbstand', (t) => (plan.regeln.abstandStandard = Math.max(0, +t.value || 0)));
 bind('rgUnt', (t) => (plan.regeln.nurUnterrichtstage = t.checked));
+bind('rgFach', (t) => (plan.regeln.fachGleicherTag = t.checked));
 
 // ================= DATEI =================
 // ältere Planungen: Sport = "Sp" (wie in Untis), Spanisch = "Spa"; hos/UuA/Sport ohne Klausuren
