@@ -1,6 +1,6 @@
 // Version und Datum werden beim Installer-Bau automatisch gesetzt (package.json bzw. letzte Änderung).
-window.SIGNATUR_VERSION = '0.3.1';
-window.SIGNATUR_DATUM = '2026-12-12';
+window.SIGNATUR_VERSION = '0.4.0';
+window.SIGNATUR_DATUM = '2026-12-15';
 // Signatur steht am Ende des scrollbaren Inhalts und ist nur ganz unten zu sehen.
 (function () {
   const d = window.SIGNATUR_DATUM.split('-').reverse().join('.');

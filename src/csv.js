@@ -89,6 +89,50 @@
     return { eintraege, warnings };
   }
 
-  const api = { decode, parseRows, parseDate, parseFerien, parseKurse };
+  // WebUntis-Unterrichtsexport: lessonId, lessonNumber, subject, teacher, klassen, studentgroup, periods, …
+  // Zeilen können komplett in Anführungszeichen stehen ("a<TAB>b<TAB>c").
+  function parseUntisUnterricht(input) {
+    const lines = decode(input).split(/\r?\n/).map((l) => {
+      const t = l.trim();
+      return /^".*"$/.test(t) && !t.slice(1, -1).includes('"') ? t.slice(1, -1) : l;
+    });
+    const rows = parseRows(lines.join('\n'));
+    if (!rows.length) return { unterrichte: [], warnings: ['Datei ist leer.'] };
+    const h = rows[0].map((c) => c.toLowerCase().replace(/[^a-z]/g, ''));
+    const col = (n) => h.indexOf(n);
+    const c = { nr: col('lessonnumber'), id: col('lessonid'), fach: col('subject'), lehrer: col('teacher'), klassen: col('klassen'),
+      gruppe: col('studentgroup'), std: col('periods') };
+    if (c.fach < 0 || c.klassen < 0) return { unterrichte: [], warnings: ['Spalten „subject“ und „klassen“ nicht gefunden.'] };
+    const map = new Map();
+    for (const r of rows.slice(1)) {
+      const g = (k) => (c[k] >= 0 ? r[c[k]] || '' : '');
+      const fach = g('fach'); if (!fach) continue;
+      const klassen = g('klassen').split('~').map((x) => x.trim()).filter(Boolean);
+      const gruppe = g('gruppe');
+      const name = gruppe || `${fach} ${klassen.join(', ')}`;
+      // Jahrgang = führende Zahl der Klasse bzw. Gruppe; Profil = Rest ("11 BI" -> 11 / BI)
+      const jgOf = (s) => (String(s).match(/^\s*(\d{1,2})/) || [])[1] || '';
+      const jahrgang = jgOf(klassen[0] || '') || jgOf(gruppe);
+      const profile = klassen.map((k) => k.replace(/^\s*\d{1,2}\s*/, '').trim()).filter(Boolean);
+      const key = (g('nr') || g('id') || name) + '|' + name;
+      const u = map.get(key) || { name, fach, lehrer: [], jahrgang, klassen, profile, stunden: 0 };
+      g('lehrer').split('~').map((x) => x.trim()).filter(Boolean).forEach((l) => !u.lehrer.includes(l) && u.lehrer.push(l));
+      u.stunden = Math.max(u.stunden, parseInt(g('std'), 10) || 0);
+      map.set(key, u);
+    }
+    // gleiche Kursnamen im selben Jahrgang zusammenführen
+    const out = new Map();
+    for (const u of map.values()) {
+      const k = u.jahrgang + '|' + u.name.toLowerCase();
+      const o = out.get(k);
+      if (!o) { out.set(k, u); continue; }
+      u.lehrer.forEach((l) => !o.lehrer.includes(l) && o.lehrer.push(l));
+      u.profile.forEach((p) => !o.profile.includes(p) && o.profile.push(p));
+      o.stunden += u.stunden;
+    }
+    return { unterrichte: [...out.values()], warnings: [] };
+  }
+
+  const api = { parseUntisUnterricht, decode, parseRows, parseDate, parseFerien, parseKurse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.KpCsv = api;
 })(typeof window !== 'undefined' ? window : globalThis);

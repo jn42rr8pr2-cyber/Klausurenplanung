@@ -251,6 +251,39 @@ $('kursTab').addEventListener('click', (e) => {
   }
 });
 
+$('btnUntisImport').onclick = async () => {
+  const f = await call('open-file', 'WebUntis-Unterrichte (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;
+  const { unterrichte, warnings } = C.parseUntisUnterricht(f.bytes);
+  if (!unterrichte.length) { toast(warnings[0] || 'Keine Unterrichte gefunden.'); return; }
+  const jgs = [...new Set(unterrichte.map((u) => u.jahrgang || '?'))].sort((a, b) => (parseInt(a, 10) || 99) - (parseInt(b, 10) || 99));
+  const oberstufe = jgs.filter((j) => +j >= 11);
+  dialog(`<h2>WebUntis-Unterrichte importieren</h2><p class="muted small">${unterrichte.length} Kurse gefunden. Welche Jahrgänge übernehmen?</p>
+    ${jgs.map((j) => `<label class="check"><input type="checkbox" name="j" value="${esc(j)}" ${(oberstufe.length ? oberstufe.includes(j) : true) ? 'checked' : ''}> Jahrgang ${esc(j)} (${unterrichte.filter((u) => (u.jahrgang || '?') === j).length} Kurse)</label>`).join('')}
+    <p class="muted small">Klassen wie „11 BI“ werden als Profil „BI“ des Jahrgangs angelegt. Vorhandene Kurse gleichen Namens werden aktualisiert.</p>`,
+  (form) => {
+    const wahl = [...form.querySelectorAll('input[name=j]:checked')].map((x) => x.value);
+    let kNeu = 0, kAkt = 0, fNeu = 0;
+    for (const u of unterrichte.filter((x) => wahl.includes(x.jahrgang || '?'))) {
+      const jgN = u.jahrgang || '?';
+      let jg = plan.jahrgaenge.find((j) => j.name === jgN);
+      if (!jg) { jg = { id: P.uid('j'), name: jgN, profile: [] }; plan.jahrgaenge.push(jg); }
+      const pids = u.profile.map((pn) => {
+        let p = jg.profile.find((x) => x.name.toLowerCase() === pn.toLowerCase());
+        if (!p) { p = { id: P.uid('p'), name: pn }; jg.profile.push(p); }
+        return p.id;
+      });
+      let fa = plan.faecher.find((x) => (x.kuerzel || '').toLowerCase() === u.fach.toLowerCase() || x.name.toLowerCase() === u.fach.toLowerCase());
+      if (!fa) { fa = { id: P.uid('f'), name: u.fach, kuerzel: u.fach, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }; plan.faecher.push(fa); fNeu++; }
+      let k = plan.kurse.find((x) => x.jahrgangId === jg.id && x.name.toLowerCase() === u.name.toLowerCase());
+      if (!k) { k = neuerKurs(u.name, jg.id); plan.kurse.push(k); kNeu++; } else kAkt++;
+      k.fachId = fa.id; k.lehrer = u.lehrer.join(', '); k.profile = pids; k.wochenstunden = u.stunden;
+    }
+    plan.jahrgaenge.sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99));
+    ui.jg = plan.jahrgaenge.find((j) => j.name === wahl[0])?.id || ui.jg;
+    changed();
+    toast(`${kNeu} Kurse neu, ${kAkt} aktualisiert${fNeu ? `, ${fNeu} Fächer neu (Namen/Farben im Reiter „Fächer“ anpassbar)` : ''}.`);
+  }, 'Importieren');
+};
 $('btnKursImport').onclick = async () => {
   if (!plan.jahrgaenge.length) { toast('Bitte zuerst einen Jahrgang anlegen.'); return; }
   const f = await call('open-file', 'Kurslisten (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;

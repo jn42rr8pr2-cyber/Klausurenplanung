@@ -117,3 +117,16 @@ test('Untis-XML', () => {
   assert.equal(ma.info, 'BAR');
   assert.ok(g.find((x) => x.titel === 'PH 7A 7B'));
 });
+
+test('WebUntis-Unterrichtsexport', () => {
+  const t = '"lessonId\tlessonNumber\tsubject\tteacher\tklassen\tstudentgroup\tperiods\tstartDate\tendDate\troom\tforeignKey"\n' +
+    '"12913\t16200\tre\tOl\t11 BI~11 GEO~11 WP\t11 re\t2\t17.08.2026\t02.07.2027\t\t"\n' +
+    '"12914\t16201\tMa\tBar~Xy\t11 BI\t11 Ma1\t4\t17.08.2026\t02.07.2027\tR1\t"\n' +
+    '"12915\t16300\tD\tAb\t7a\t\t4\t17.08.2026\t02.07.2027\t\t"\n';
+  const { unterrichte } = C.parseUntisUnterricht(t);
+  assert.equal(unterrichte.length, 3);
+  const re = unterrichte[0];
+  assert.deepEqual([re.name, re.fach, re.jahrgang, re.profile.join(','), re.lehrer.join(',')], ['11 re', 're', '11', 'BI,GEO,WP', 'Ol']);
+  assert.deepEqual(unterrichte[1].lehrer, ['Bar', 'Xy']);
+  assert.deepEqual([unterrichte[2].name, unterrichte[2].jahrgang], ['D 7a', '7']);
+});
