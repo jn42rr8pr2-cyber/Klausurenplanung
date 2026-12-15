@@ -22,8 +22,9 @@
   <button data-tab="kurse">Kurse</button>
   <button data-tab="stamm">Jahrgänge, Profile &amp; Fächer</button>
   <button data-tab="sperren">Sperrtermine</button>
-  <button data-tab="stundenplan">Stundenplan</button>
+  <button data-tab="stundenplan">Stundenraster</button>
   <button data-tab="regeln">Halbjahr &amp; Regeln</button>
+  <button data-tab="io">Import / Export</button>
 </nav>
 
 <main>
@@ -32,7 +33,6 @@
       <label>Jahrgang <select id="plJg"></select></label>
       <button id="btnVorschlagOffen" class="primary" title="Nur Klausuren ohne Termin verteilen">Offene verteilen</button>
       <button id="btnVorschlagNeu" title="Alle nicht fixierten Klausuren neu verteilen">Neu verteilen</button>
-      <button id="btnGpu017" title="Klausuren als GPU017.TXT für den Import in Untis speichern">Untis-Export (GPU017)</button>
       <button id="btnLoesen" title="Fixierung aller Klausuren im Jahrgang aufheben">Alle lösen</button>
       <span class="muted small">Ziehen zum Verschieben (wird dann fixiert 🔒) · Klick zum Bearbeiten</span>
     </div>
@@ -49,10 +49,7 @@
     <div class="toolbar">
       <label>Jahrgang <select id="kuJg"></select></label>
       <button id="btnKursNeu" class="primary">+ Kurs</button>
-      <button id="btnUntisImport">WebUntis-Unterrichte importieren …</button>
-      <button id="btnExcelImport">Excel-Kurslisten importieren …</button>
-      <button id="btnKursImport">Kurslisten-CSV importieren …</button>
-      <span class="muted small">Excel: ein Tabellenblatt je Kurs (Blattname = Kurs, Spalte „Name“). CSV: <code>Kurs; Nachname; Vorname; Profil</code>. Ein erneuter Import ersetzt die Schülerlisten der genannten Kurse.</span>
+      <span class="muted small">Kurse, Stunden und Schülerlisten importierst du im Reiter „Import / Export“.</span>
     </div>
     <div class="card"><table id="kursTab" class="edit"></table></div>
   </section>
@@ -74,26 +71,59 @@
   <section id="tab-sperren" class="tab" hidden>
     <div class="toolbar">
       <button id="btnSperreNeu" class="primary">+ Blocktermin</button>
-      <button id="btnFerienImport">Ferien-CSV importieren …</button>
-      <span class="muted small">CSV: <code>von; bis; Bezeichnung</code>, z. B. <code>21.12.2026;06.01.2027;Weihnachtsferien</code></span>
+      <span class="muted small">Ferien importierst du im Reiter „Import / Export“.</span>
     </div>
     <div class="card"><table id="sperrTab" class="edit"></table></div>
   </section>
 
   <section id="tab-stundenplan" class="tab" hidden>
+    <div class="card form"><h2>Stundenraster</h2><p class="muted small">Freitag nur ausfüllen, wenn die Zeiten abweichen.</p><table id="rasterTab" class="edit"></table>
+      <button id="btnRasterPlus">+ Stunde</button> <button id="btnRasterStd">Standardzeiten wiederherstellen</button></div>
+  </section>
+
+  <section id="tab-io" class="tab" hidden>
     <div class="cols">
       <div class="card grow">
-        <h2>Stundenplan importieren</h2>
-        <p class="row"><button id="btnGpuDatei" class="primary">Untis GPU001.TXT …</button><button id="btnXmlDatei">Untis-XML-Datei …</button><span class="muted small">Exporte aus Untis (vom Admin)</span></p>
-        <h2>iCal-Abo (z. B. WebUntis)</h2>
-        <p class="muted small">WebUntis: Profil → Freigaben → iCal-Abo, Link kopieren. Alternativ eine .ics-Datei laden.</p>
-        <div class="row"><input id="icalUrl" class="wide" placeholder="https://… oder webcal://…"><button id="btnIcalLaden" class="primary">Laden</button><button id="btnIcsDatei">.ics-Datei …</button></div>
-        <p class="muted small">Gefundene Unterrichte (aus XML oder iCal): Kurs zuordnen und „Übernehmen“ setzt die Stunden beim Kurs.</p>
+        <h2>Import</h2>
+        <div class="io">
+          <div><b>GPU001.TXT</b> – Untis-Stundenplan<br><span class="muted small">Legt Kurse an bzw. aktualisiert sie: Unterrichtsstunden, Lehrkraft, Raum, Profile und Untis-Unterrichtsnummern. Kursname = Jahrgang + Fach-Spalte (z. B. „11 MA1“).</span></div>
+          <button id="btnGpuDatei" class="primary">GPU001.TXT importieren …</button>
+        </div>
+        <div class="io">
+          <div><b>Excel-Kurslisten</b> – Schülerzuordnung<br><span class="muted small">Ein Tabellenblatt je Kurs, Blattname = Kurs, Spalte „Name“ mit „Nachname, Vorname (Rufname)“. Ersetzt die Schülerlisten der gewählten Kurse.</span></div>
+          <button id="btnExcelImport" class="primary">Excel-Datei importieren …</button>
+        </div>
+        <div class="io">
+          <div><b>Ferien (CSV)</b><br><span class="muted small"><code>von; bis; Bezeichnung</code>, z. B. <code>21.12.2026;06.01.2027;Weihnachtsferien</code></span></div>
+          <button id="btnFerienImport">Ferien-CSV importieren …</button>
+        </div>
+        <div class="io">
+          <div><b>WebUntis-Unterrichte (CSV)</b><br><span class="muted small">Export mit Spalten lessonId, subject, teacher, klassen, studentgroup … (ohne Tag/Stunde)</span></div>
+          <button id="btnUntisImport">WebUntis-CSV importieren …</button>
+        </div>
+        <div class="io">
+          <div><b>Untis-XML</b> oder <b>iCal</b> – Stunden einzelner Kurse<br><span class="muted small">Danach unten den Kursen zuordnen und übernehmen.</span></div>
+          <span><button id="btnXmlDatei">XML …</button> <button id="btnIcsDatei">.ics …</button></span>
+        </div>
+        <div class="row"><input id="icalUrl" class="wide" placeholder="iCal-Abo: https://… oder webcal://… (WebUntis: Profil → Freigaben)"><button id="btnIcalLaden">Abo laden</button></div>
         <table id="icalTab" class="edit"></table>
         <button id="btnIcalUebernehmen" hidden class="primary">Zuordnungen übernehmen</button>
       </div>
-      <div class="card"><h2>Stundenraster</h2><p class="muted small">Freitag nur ausfüllen, wenn die Zeiten abweichen.</p><table id="rasterTab" class="edit"></table>
-        <button id="btnRasterPlus">+ Stunde</button> <button id="btnRasterStd">Standardzeiten wiederherstellen</button></div>
+      <div class="card grow">
+        <h2>Export</h2>
+        <div class="io">
+          <div><b>GPU017.TXT</b> – Klausuren für Untis<br><span class="muted small">Name; ID; Text; Datum; von; bis; Kurse; Unterrichtsnummern; Schüler; Aufsicht; Räume (Trennzeichen ;)</span></div>
+          <span><select id="ioJg"></select> <button id="btnGpu017" class="primary">GPU017.TXT exportieren …</button></span>
+        </div>
+        <div class="io">
+          <div><b>PDF</b> – Wochenübersicht und Terminliste</div>
+          <button id="btnPdf2">PDF exportieren …</button>
+        </div>
+        <div class="io">
+          <div><b>Planung sichern</b> – komplette Planung als Datei</div>
+          <button id="btnSpeichern2">Speichern unter …</button>
+        </div>
+      </div>
     </div>
   </section>
 

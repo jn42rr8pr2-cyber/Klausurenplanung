@@ -52,7 +52,7 @@ function render() {
   document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== 'tab-' + ui.tab));
   $('hjName').textContent = plan.halbjahr.name || (plan.halbjahr.von ? `${P.fmt(plan.halbjahr.von)} – ${P.fmt(plan.halbjahr.bis)}` : 'Halbjahr noch nicht festgelegt');
   if (ui.jg && !byId(plan.jahrgaenge, ui.jg)) ui.jg = '';
-  ({ planung: renderPlanung, kurse: renderKurse, stamm: renderStamm, sperren: renderSperren, stundenplan: renderStundenplan, regeln: renderRegeln })[ui.tab]();
+  ({ planung: renderPlanung, kurse: renderKurse, stamm: renderStamm, sperren: renderSperren, stundenplan: renderStundenplan, regeln: renderRegeln, io: renderIo })[ui.tab]();
 }
 
 // ================= PLANUNG =================
@@ -124,13 +124,16 @@ function vorschlag(alleNeu) {
 $('btnVorschlagOffen').onclick = () => vorschlag(false);
 $('btnVorschlagNeu').onclick = () => vorschlag(true);
 $('btnGpu017').onclick = async () => {
-  const r = window.KpUntisExport.gpu017(plan, ui.jg);
-  if (!r.anzahl) { toast('Keine Klausuren mit Termin' + (ui.jg ? ' in diesem Jahrgang.' : '.')); return; }
-  const ohneUnr = plan.kurse.filter((k) => (!ui.jg || k.jahrgangId === ui.jg) && !(k.untisUnr || []).length &&
+  const jgSel = $('ioJg').value;
+  const r = window.KpUntisExport.gpu017(plan, jgSel);
+  if (!r.anzahl) { toast('Keine Klausuren mit Termin' + (jgSel ? ' in diesem Jahrgang.' : '.')); return; }
+  const ohneUnr = plan.kurse.filter((k) => (!jgSel || k.jahrgangId === jgSel) && !(k.untisUnr || []).length &&
     plan.klausuren.some((x) => x.kursId === k.id && x.datum)).length;
   const f = await call('export-text', r.text, 'GPU017.TXT');
-  if (f) toast(`${r.anzahl} Klausuren exportiert: ${f}` + (ohneUnr ? ` · Hinweis: ${ohneUnr} Kurse ohne Untis-Unterrichtsnummer (GPU001 importieren).` : ''));
+  if (f) toast(`${r.anzahl} Klausuren exportiert: ${f}` + (ohneUnr ? ` · Hinweis: ${ohneUnr} Kurse ohne Untis-Unterrichtsnummer (GPU001.TXT importieren).` : ''));
 };
+$('btnPdf2').onclick = () => $('btnPdf').click();
+$('btnSpeichern2').onclick = () => $('btnSpeichern').click();
 $('btnLoesen').onclick = () => {
   plan.klausuren.forEach((kl) => { const k = byId(plan.kurse, kl.kursId); if (k && (!ui.jg || k.jahrgangId === ui.jg)) kl.fixiert = false; });
   changed();
@@ -266,7 +269,10 @@ $('kursTab').addEventListener('click', (e) => {
 $('btnUntisImport').onclick = async () => {
   const f = await call('open-file', 'WebUntis-Unterrichte (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;
   const { unterrichte, warnings } = C.parseUntisUnterricht(f.bytes);
-  if (!unterrichte.length) { toast(warnings[0] || 'Keine Unterrichte gefunden.'); return; }
+  if (!unterrichte.length) {
+    if (C.parseGpu001(f.bytes).length) { gpuImport(f.bytes); return; } // versehentlich GPU001 gewählt
+    toast(warnings[0] || 'Keine Unterrichte gefunden.'); return;
+  }
   const jgs = [...new Set(unterrichte.map((u) => u.jahrgang || '?'))].sort((a, b) => (parseInt(a, 10) || 99) - (parseInt(b, 10) || 99));
   const oberstufe = jgs.filter((j) => +j >= 11);
   dialog(`<h2>WebUntis-Unterrichte importieren</h2><p class="muted small">${unterrichte.length} Kurse gefunden. Welche Jahrgänge übernehmen?</p>
@@ -344,36 +350,6 @@ $('btnExcelImport').onclick = async () => {
     changed();
     toast(`${akt + neu} Kurse mit ${alle.size} Schüler/innen eingelesen (${neu} Kurse neu).${ohneJg ? ` ${ohneJg} Blätter ohne Jahrgang übersprungen.` : ''}`);
   }, 'Importieren');
-};
-$('btnKursImport').onclick = async () => {
-  if (!plan.jahrgaenge.length) { toast('Bitte zuerst einen Jahrgang anlegen.'); return; }
-  const f = await call('open-file', 'Kurslisten (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;
-  const { eintraege, warnings } = C.parseKurse(f.bytes);
-  if (!eintraege.length) { toast('Keine Einträge gefunden.'); return; }
-  const jg = byId(plan.jahrgaenge, ui.jg);
-  const neu = new Map(); let profilNeu = 0, kursNeu = 0;
-  for (const e of eintraege) {
-    // Profil der Schüler merken
-    if (e.profil) {
-      let p = jg.profile.find((x) => x.name.toLowerCase() === e.profil.toLowerCase());
-      if (!p) { p = { id: P.uid('p'), name: e.profil }; jg.profile.push(p); profilNeu++; }
-      const s = plan.schueler.find((x) => x.jahrgangId === jg.id && x.name.toLowerCase() === e.name.toLowerCase());
-      if (s) s.profil = p.id; else plan.schueler.push({ name: e.name, jahrgangId: jg.id, profil: p.id });
-    }
-    if (!e.kurs) continue;
-    let k = plan.kurse.find((x) => x.jahrgangId === jg.id && x.name.toLowerCase() === e.kurs.toLowerCase());
-    if (!k) {
-      const fa = plan.faecher.find((x) => (e.fach && x.name.toLowerCase() === e.fach.toLowerCase()) ||
-        (x.kuerzel && e.kurs.toLowerCase().startsWith(x.kuerzel.toLowerCase())));
-      k = neuerKurs(e.kurs, jg.id, fa?.id || ''); plan.kurse.push(k); kursNeu++;
-    }
-    if (e.lehrer && !k.lehrer) k.lehrer = e.lehrer;
-    if (!neu.has(k.id)) neu.set(k.id, new Set());
-    neu.get(k.id).add(e.name);
-  }
-  for (const [id, set] of neu) byId(plan.kurse, id).schueler = [...set];
-  changed();
-  toast(`${neu.size} Kurse aktualisiert (${kursNeu} neu)${profilNeu ? `, ${profilNeu} Profile neu` : ''}.${warnings.length ? ' ' + warnings.length + ' Zeilen übersprungen.' : ''}`);
 };
 
 // ================= STAMMDATEN =================
@@ -488,11 +464,17 @@ $('sperrTab').addEventListener('click', (e) => {
 });
 
 // ================= STUNDENPLAN / iCal =================
-function renderStundenplan() {
+function renderIo() {
   $('icalUrl').value = plan.ical.url || '';
+  $('ioJg').innerHTML = jgOptions($('ioJg').value || '', true);
+  renderIcalTab();
+}
+function renderStundenplan() {
   $('rasterTab').innerHTML = `<tr><th>Std.</th><th>Beginn</th><th>Ende</th><th>Fr Beginn</th><th>Fr Ende</th><th></th></tr>` + plan.raster.map((r, i) =>
     `<tr data-i="${i}"><td>${r.nr}</td>${['beginn', 'ende', 'frBeginn', 'frEnde'].map((f) => `<td><input type="time" data-f="${f}" value="${r[f] || ''}"></td>`).join('')}
     <td>${i === plan.raster.length - 1 ? '<button type="button" data-a="del">✕</button>' : ''}</td></tr>`).join('');
+}
+function renderIcalTab() {
   const g = plan.ical.gruppen || [];
   $('btnIcalUebernehmen').hidden = !g.length;
   const kOpt = (sel) => `<option value="">– nicht übernehmen –</option>` + plan.jahrgaenge.map((j) =>
@@ -526,14 +508,14 @@ $('btnXmlDatei').onclick = async () => {
   toast(`${g.length} verschiedene Unterrichte gefunden. Bitte Kurse zuordnen und übernehmen.`);
 };
 // Kurs zu einer GPU001-Gruppe (Jahrgang + Fach + Lehrkraft)
-function gpuKurs(g) {
+function gpuKurs(g, belegt = new Set()) {
   for (const genau of [true, false]) {
     const key = C.kursSchluessel(g.kurs, genau);
-    const k0 = plan.kurse.find((k) => C.kursSchluessel(k.name, genau) === key && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang);
+    const k0 = plan.kurse.find((k) => !belegt.has(k.id) && C.kursSchluessel(k.name, genau) === key && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang);
     if (k0) return k0;
   }
   const fl = g.fach.toLowerCase(), ll = (g.lehrer || '').toLowerCase();
-  const kand = plan.kurse.filter((k) => byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang).filter((k) => {
+  const kand = plan.kurse.filter((k) => !belegt.has(k.id) && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang).filter((k) => {
     const f = fach(k.fachId);
     const fachOk = (f && ((f.kuerzel || '').toLowerCase() === fl || f.name.toLowerCase() === fl)) ||
       k.name.toLowerCase().split(/[\s\d_]+/).includes(fl);
@@ -546,13 +528,63 @@ function gpuKurs(g) {
   return mitLehrer[0] || null;
 }
 $('btnGpuDatei').onclick = async () => {
-  const f = await call('open-file', 'Untis-Stundenplan (GPU001.TXT) öffnen', ['txt', 'csv'], 'Untis GPU'); if (!f) return;
-  const g = C.parseGpu001(f.bytes);
-  if (!g.length) { toast('Keine Unterrichte mit Tag/Stunde gefunden.'); return; }
-  gruppenZuordnen(g);
-  const n = g.filter((x) => x.kursId).length;
-  toast(`${g.length} Unterrichte gefunden, ${n} automatisch einem Kurs zugeordnet. Bitte prüfen und „Zuordnungen übernehmen“.`);
+  const f = await call('open-file', 'Untis-Stundenplan GPU001.TXT öffnen', ['txt', 'csv'], 'GPU001'); if (f) gpuImport(f.bytes);
 };
+// Fach aus Untis-Kurskürzel ("MA1:eA" -> "MA", "bi1" -> "bi")
+function fachAusUntis(code) {
+  const base = String(code).replace(/:.*$/, '').replace(/^ps_/i, '').replace(/\d+$/, '').trim();
+  const bl = base.toLowerCase();
+  let fa = plan.faecher.find((x) => (x.kuerzel || '').toLowerCase() === bl || x.name.toLowerCase() === bl) || fachRaten(base);
+  if (!fa && base) { fa = { id: P.uid('f'), name: base, kuerzel: base, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }; plan.faecher.push(fa); }
+  return fa;
+}
+function gpuImport(bytes) {
+  const gruppen = C.parseGpu001(bytes);
+  if (!gruppen.length) { toast('Keine Unterrichte mit Tag und Stunde gefunden – ist das eine GPU001.TXT?'); return; }
+  const jgs = [...new Set(gruppen.map((g) => g.jahrgang))].sort((a, b) => +a - +b);
+  const oberstufe = jgs.filter((j) => +j >= 11);
+  dialog(`<h2>GPU001.TXT importieren</h2><p class="muted small">${gruppen.length} Unterrichte gefunden. Welche Jahrgänge übernehmen?</p>
+    ${jgs.map((j) => `<label class="check"><input type="checkbox" name="j" value="${j}" ${(oberstufe.length ? oberstufe.includes(j) : true) ? 'checked' : ''}> Jahrgang ${j} (${gruppen.filter((g) => g.jahrgang === j).length})</label>`).join('')}
+    <label class="check"><input type="radio" name="modus" value="alle" checked> fehlende Kurse neu anlegen</label>
+    <label class="check"><input type="radio" name="modus" value="nur"> nur vorhandene Kurse aktualisieren</label>
+    <p class="muted small">Klassen wie „11 BI“ werden als Profil „BI“ übernommen.</p>`,
+  (form) => {
+    const wahl = [...form.querySelectorAll('input[name=j]:checked')].map((x) => x.value);
+    const anlegen = form.querySelector('input[name=modus]:checked').value === 'alle';
+    let neu = 0, akt = 0;
+    const belegt = new Set(), treffer = new Map();
+    const gew = gruppen.filter((x) => wahl.includes(x.jahrgang));
+    // erst exakte Namensgleichheit, dann lockere Zuordnung – jeder Kurs nur einmal
+    for (const g of gew) { const key = C.kursSchluessel(g.kurs, true);
+      const k = plan.kurse.find((x) => !belegt.has(x.id) && C.kursSchluessel(x.name, true) === key && byId(plan.jahrgaenge, x.jahrgangId)?.name === g.jahrgang);
+      if (k) { belegt.add(k.id); treffer.set(g, k); } }
+    for (const g of gew) if (!treffer.has(g)) { const k = gpuKurs(g, belegt); if (k) { belegt.add(k.id); treffer.set(g, k); } }
+    for (const g of gew) {
+      let k = treffer.get(g);
+      let jg = plan.jahrgaenge.find((j) => j.name === g.jahrgang);
+      if (!k) {
+        if (!anlegen) continue;
+        if (!jg) { jg = { id: P.uid('j'), name: g.jahrgang, profile: [] }; plan.jahrgaenge.push(jg); }
+        k = neuerKurs(g.kurs.replace(/:(\S+)$/, ' ($1)'), jg.id, fachAusUntis(g.fach)?.id || ''); plan.kurse.push(k); neu++;
+      } else akt++;
+      jg = byId(plan.jahrgaenge, k.jahrgangId);
+      const profile = g.klassen.filter((c) => /^\s*\d{1,2}\s+\S/.test(c)).map((c) => c.replace(/^\s*\d{1,2}\s*/, ''));
+      if (profile.length) k.profile = profile.map((pn) => {
+        let p = jg.profile.find((x) => x.name.toLowerCase() === pn.toLowerCase());
+        if (!p) { p = { id: P.uid('p'), name: pn }; jg.profile.push(p); }
+        return p.id;
+      });
+      if (!k.fachId) k.fachId = fachAusUntis(g.fach)?.id || '';
+      k.stundenplan = P.dedupSlots(g.slots);
+      k.untisName = g.kurs; k.untisUnr = [...g.unr];
+      if (g.lehrer) k.lehrer = g.lehrer;
+      if (g.raum) k.raum = g.raum;
+    }
+    plan.jahrgaenge.sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99));
+    changed();
+    toast(`${akt} Kurse aktualisiert, ${neu} neu angelegt (Stunden, Lehrkraft, Raum, Untis-Nummern). Nicht benötigte Kurse kannst du im Reiter „Kurse“ löschen.`);
+  }, 'Importieren');
+}
 function gruppenZuordnen(gruppen) {
   for (const g of gruppen) {
     const t = g.titel.toLowerCase();
