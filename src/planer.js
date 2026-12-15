@@ -151,8 +151,31 @@
   }
 
   // Gleiche Fächer im selben Jahrgang schreiben zusammen; deren Schüler doppeln sich nicht
-  const fachBlock = (plan, a, b) => plan.regeln.fachGleicherTag !== false && a.fachId && a.fachId === b.fachId && a.jahrgangId === b.jahrgangId;
+  // Kopplung: gleiche Fächer im selben Jahrgang, die parallel Unterricht haben (gemeinsame Stunden im Stundenplan).
+  // Ergebnis: Map kursId -> { key, slots } (slots = gemeinsame Stunden der Gruppe)
+  function fachGruppen(plan) {
+    const out = new Map();
+    if (plan.regeln.fachGleicherTag === false) return out;
+    const groups = [];
+    const kurse = [...plan.kurse].filter((k) => k.fachId && (k.stundenplan || []).length && (+k.anzahl || 0) > 0)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const k of kurse) {
+      const ks = new Set(k.stundenplan.map((x) => x.tag + '-' + x.stunde));
+      const g = groups.find((g) => g.jg === k.jahrgangId && g.fach === k.fachId && [...g.slots].some((x) => ks.has(x)));
+      if (g) { g.slots = new Set([...g.slots].filter((x) => ks.has(x))); g.kurse.push(k.id); }
+      else groups.push({ jg: k.jahrgangId, fach: k.fachId, slots: ks, kurse: [k.id] });
+    }
+    groups.forEach((g, i) => {
+      if (g.kurse.length < 2) return;
+      const slots = [...g.slots].map((x) => { const [tag, stunde] = x.split('-').map(Number); return { tag, stunde }; });
+      g.kurse.forEach((id) => out.set(id, { key: 'G' + i, slots }));
+    });
+    return out;
+  }
+  let gruppenCache = null;
+  const fachBlock = (plan, a, b) => { const ga = gruppenCache?.get(a.id); return !!ga && ga.key === gruppenCache.get(b.id)?.key; };
   function konfliktFn(plan) {
+    gruppenCache = fachGruppen(plan);
     const kursMap = new Map(plan.kurse.map((k) => [k.id, k]));
     const tn = new Map(plan.kurse.map((k) => [k.id, teilnehmer(plan, k)]));
     const cache = new Map();
@@ -259,7 +282,8 @@
     }
     const fest = plan.klausuren.filter((k) => k.datum);
     const offen = plan.klausuren.filter((k) => !k.datum && kursMap.has(k.kursId));
-    const blockKey = (kl) => { const k = kursMap.get(kl.kursId); return block && k.fachId ? `${k.jahrgangId}|${k.fachId}|${kl.nr}` : kl.id; };
+    const gruppen = fachGruppen(plan);
+    const blockKey = (kl) => { const g = block && gruppen.get(kl.kursId); return g ? `${g.key}|${kl.nr}` : kl.id; };
     // Einheiten: gleiche Fächer (Jahrgang + Fach + Nummer) werden zusammen eingeplant
     const units = new Map();
     for (const kl of offen) { const key = blockKey(kl); (units.get(key) || units.set(key, []).get(key)).push(kl); }
@@ -289,7 +313,12 @@
       days.forEach((d, idx) => {
         let cost = Math.abs(idx - ideal) * (lage === 'frei' ? 0.3 : 1);
         let st = null;
-        if (plan.regeln.nurUnterrichtstage && mitPlan.length) {
+        const grp = u.m.length > 1 ? gruppen.get(u.m[0].kursId) : null;
+        if (grp) { // gekoppelte Kurse: nur an Tagen mit gemeinsamer (paralleler) Stunde, Beginn = erste gemeinsame Stunde
+          const st0 = grp.slots.filter((x) => x.tag === wochentag(d)).map((x) => x.stunde);
+          if (!st0.length) return;
+          st = Math.min(...st0);
+        } else if (plan.regeln.nurUnterrichtstage && mitPlan.length) {
           const starts = mitPlan.map((kl) => startStunde(plan, kursMap.get(kl.kursId), d)).filter((x) => x != null);
           if (!starts.length) return;                       // niemand aus der Gruppe hat an diesem Tag Unterricht
           cost += (mitPlan.length - starts.length) * 5;     // lieber Tage, an denen alle Unterricht haben
@@ -332,7 +361,7 @@
   }
 
   const api = {
-    neuerPlan, standardRaster, rasterFuer, uid, konfliktFn, klausurenAbgleichen, vorschlag, pruefen, schultage, teilnehmer, ueberschneidung,
+    neuerPlan, standardRaster, rasterFuer, uid, konfliktFn, fachGruppen, klausurenAbgleichen, vorschlag, pruefen, schultage, teilnehmer, ueberschneidung,
     slotsAusText, slotsText, dedupSlots, startStunde, gesperrt, abstandVon, dauerVon, lageVon,
     addDays, diffDays, wochentag, wochenStart, fmt, TAGE
   };

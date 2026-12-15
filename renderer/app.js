@@ -183,12 +183,9 @@ document.addEventListener('drop', (e) => {
 });
 // Klausuren gleicher Nummer im selben Fach und Jahrgang (vom Vorschlag gemeinsam gelegt)
 function fachGruppe(kl) {
-  const k = byId(plan.kurse, kl.kursId);
-  if (plan.regeln.fachGleicherTag === false || !k?.fachId) return [kl];
-  return plan.klausuren.filter((x) => {
-    const kx = byId(plan.kurse, x.kursId);
-    return x.nr === kl.nr && kx && kx.fachId === k.fachId && kx.jahrgangId === k.jahrgangId && x.datum === kl.datum;
-  });
+  const gr = P.fachGruppen(plan); const g = gr.get(kl.kursId);
+  if (!g) return [kl];
+  return plan.klausuren.filter((x) => x.nr === kl.nr && gr.get(x.kursId)?.key === g.key && x.datum === kl.datum);
 }
 function setzeTermin(kl, datum, neuZeichnen = true) {
   const k = byId(plan.kurse, kl.kursId);
@@ -583,7 +580,10 @@ function fachAusUntis(code) {
   return fa;
 }
 function gpuImport(bytes) {
-  const gruppen = C.parseGpu001(bytes);
+  // hos und UuA werden nicht importiert
+  const NICHT_IMPORT = ['hos', 'uua'];
+  const istNicht = (code) => NICHT_IMPORT.includes(String(code).replace(/:.*$/, '').replace(/\d+$/, '').toLowerCase());
+  const gruppen = C.parseGpu001(bytes).filter((g) => !istNicht(g.fach));
   if (!gruppen.length) { toast('Keine Unterrichte mit Tag und Stunde gefunden – ist das eine GPU001.TXT?'); return; }
   const jgs = [...new Set(gruppen.map((g) => g.jahrgang))].sort((a, b) => +a - +b);
   const oberstufe = jgs.filter((j) => +j >= 11);
@@ -632,6 +632,8 @@ function gpuImport(bytes) {
       if (g.lehrer) k.lehrer = g.lehrer;
       if (g.raum) k.raum = g.raum;
     }
+    // früher importierte hos/UuA-Kurse entfernen
+    plan.kurse = plan.kurse.filter((k) => !(k.untisName && istNicht(k.untisName.replace(/^\d{1,2}\s+/, '').split(' ')[0])));
     plan.jahrgaenge.sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99));
     const v = vorgabeAnwenden();
     changed();

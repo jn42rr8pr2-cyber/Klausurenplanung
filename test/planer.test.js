@@ -177,26 +177,24 @@ test('GPU017-Export', () => {
   assert.equal(E.gpu017(plan, 'k').anzahl, 1);
 });
 
-test('Gleiche Fächer schreiben am gleichen Tag', () => {
+test('Gleiche Fächer mit parallelem Unterricht schreiben gekoppelt', () => {
   const plan = P.neuerPlan();
   plan.halbjahr = { von: '2027-02-01', bis: '2027-06-30' };
   plan.jahrgaenge = [{ id: 'j', name: '12', profile: [{ id: 'a', name: 'BI' }, { id: 'b', name: 'GEO' }] }];
   plan.faecher = [{ id: 'ma', name: 'Mathematik' }, { id: 'de', name: 'Deutsch' }];
   const kurs = (id, fachId, sp) => ({ id, name: id, jahrgangId: 'j', fachId, profile: [], schueler: [], stundenplan: P.slotsAusText(sp), anzahl: 2, dauer: 2, lage: 'frei' });
-  plan.kurse = [kurs('MA1', 'ma', 'Di 1-2, Fr 3'), kurs('MA2', 'ma', 'Di 3-4'), kurs('MA3', 'ma', 'Mi 1'), kurs('DE1', 'de', 'Mo 1-2, Di 5'), kurs('DE2', 'de', 'Mo 3')];
+  plan.kurse = [kurs('MA1', 'ma', 'Di 1-2, Fr 3'), kurs('MA2', 'ma', 'Di 1-2'), kurs('MA3', 'ma', 'Mi 1'), kurs('DE1', 'de', 'Mo 1-2, Di 5'), kurs('DE2', 'de', 'Mo 1')];
   P.vorschlag(plan, { alleNeu: true });
-  const tag = (k, nr) => plan.klausuren.find((x) => x.kursId === k && x.nr === nr).datum;
+  const kl = (k, nr) => plan.klausuren.find((x) => x.kursId === k && x.nr === nr);
   for (const nr of [1, 2]) {
-    assert.equal(tag('MA1', nr), tag('MA2', nr));
-    assert.equal(tag('MA1', nr), tag('MA3', nr));
-    assert.equal(tag('DE1', nr), tag('DE2', nr));
-    assert.notEqual(tag('MA1', nr), tag('DE1', nr));
+    assert.equal(kl('MA1', nr).datum, kl('MA2', nr).datum);
+    assert.equal(P.wochentag(kl('MA1', nr).datum), 2);
+    assert.equal(kl('MA1', nr).stunde, 1);
+    assert.notEqual(kl('MA1', nr).datum, kl('MA3', nr).datum); // nicht parallel -> getrennt
+    assert.equal(kl('DE1', nr).datum, kl('DE2', nr).datum);
+    assert.equal(P.wochentag(kl('DE1', nr).datum), 1);
   }
   assert.deepEqual(P.pruefen(plan).filter((k) => k.schwer), []);
-  // ohne Regel: Mathe-Kurse überschneiden sich (ganzer Jahrgang) und müssen getrennt liegen
-  plan.regeln.fachGleicherTag = false;
-  P.vorschlag(plan, { alleNeu: true });
-  assert.notEqual(tag('MA1', 1), tag('MA2', 1));
 });
 
 test('Schülerlisten ohne Überschneidung -> kein Konflikt (auch verschiedene Fächer)', () => {
