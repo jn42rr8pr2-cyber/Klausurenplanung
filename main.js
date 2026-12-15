@@ -61,6 +61,19 @@ handle('open-file', async (title, exts, label) => {
   return { name: path.basename(f), bytes: new Uint8Array(fs.readFileSync(f)) };
 });
 
+// Excel-Kurslisten (.xls/.xlsx/.ods): je Tabellenblatt eine Zeilenliste
+handle('excel-open', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Excel-Kurslisten öffnen', properties: ['openFile'],
+    filters: [{ name: 'Excel', extensions: ['xls', 'xlsx', 'ods'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const XLSX = require('xlsx');
+  const wb = XLSX.read(fs.readFileSync(r.filePaths[0]), { type: 'buffer' });
+  return {
+    name: path.basename(r.filePaths[0]),
+    blaetter: wb.SheetNames.map((n) => ({ name: n, zeilen: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false }) }))
+  };
+});
+
 handle('plan-save', async (plan, name) => {
   const file = await saveDialog('Planung speichern', `${name || 'Klausurenplanung'}.klausurplan.json`, 'json', 'Klausurplanung');
   if (!file) return null;

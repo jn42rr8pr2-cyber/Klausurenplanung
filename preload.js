@@ -5,6 +5,7 @@ const ERLAUBT = new Set([
   'auto-load',
   'auto-save',
   'open-file',
+  'excel-open',
   'plan-save',
   'ical-fetch',
   'export-pdf',

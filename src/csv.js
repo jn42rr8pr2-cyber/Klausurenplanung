@@ -133,6 +133,29 @@
     return { unterrichte: [...out.values()], warnings: [] };
   }
 
-  const api = { parseUntisUnterricht, decode, parseRows, parseDate, parseFerien, parseKurse };
+  // "Nachname, Vorname (Rufname)" -> "Nachname, Vorname"
+  const schuelerName = (s) => String(s || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
+
+  // Excel mit einem Tabellenblatt je Kurs: Blattname = Kursname, Namen in Spalte "Name" (sonst erste Spalte)
+  function kurseAusBlaettern(blaetter) {
+    return blaetter.map((b) => {
+      const zeilen = (b.zeilen || []).map((r) => r.map((c) => String(c ?? '').trim()));
+      let start = 0, col = 0;
+      const kopf = zeilen.findIndex((r) => r.some((c) => /^(name|sch(ü|ue)ler|nachname)/i.test(c)));
+      if (kopf >= 0 && kopf < 5) { start = kopf + 1; col = zeilen[kopf].findIndex((c) => /^(name|sch(ü|ue)ler|nachname)/i.test(c)); }
+      const namen = [];
+      for (const r of zeilen.slice(start)) {
+        const n = schuelerName(r[col]);
+        if (n && /[a-zäöüß]/i.test(n) && !namen.includes(n)) namen.push(n);
+      }
+      const jahrgang = (b.name.match(/(\d{1,2})/) || [])[1] || '';
+      return { kurs: b.name.trim(), jahrgang, namen };
+    });
+  }
+
+  // Kursnamen vergleichbar machen: Groß/klein, Leerzeichen und Zusätze in Klammern ignorieren
+  const kursSchluessel = (s) => String(s || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s_\-.]+/g, '');
+
+  const api = { schuelerName, kurseAusBlaettern, kursSchluessel, parseUntisUnterricht, decode, parseRows, parseDate, parseFerien, parseKurse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.KpCsv = api;
 })(typeof window !== 'undefined' ? window : globalThis);

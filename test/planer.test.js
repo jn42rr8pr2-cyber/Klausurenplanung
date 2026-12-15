@@ -130,3 +130,15 @@ test('WebUntis-Unterrichtsexport', () => {
   assert.deepEqual(unterrichte[1].lehrer, ['Bar', 'Xy']);
   assert.deepEqual([unterrichte[2].name, unterrichte[2].jahrgang], ['D 7a', '7']);
 });
+
+test('Excel-Kurslisten (ein Blatt je Kurs)', () => {
+  const r = C.kurseAusBlaettern([
+    { name: '11 MA1', zeilen: [['Name'], ['Muster, Anna Maria (Anna)'], ['Beispiel, Ben'], [''], ['Muster, Anna Maria (Anna)']] },
+    { name: '12 MA1 (eA)', zeilen: [['Name']] },
+    { name: 'Physik 7a', zeilen: [['Klasse 7a'], ['Name', 'Geburtsdatum'], ['Test, Tom (Tommy)', '1.1.2014']] }
+  ]);
+  assert.deepEqual(r[0], { kurs: '11 MA1', jahrgang: '11', namen: ['Muster, Anna Maria', 'Beispiel, Ben'] });
+  assert.deepEqual(r[1].namen, []);
+  assert.deepEqual([r[2].jahrgang, r[2].namen], ['7', ['Test, Tom']]);
+  assert.equal(C.kursSchluessel('12 MA1 (eA)'), C.kursSchluessel('12 Ma1'));
+});

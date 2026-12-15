@@ -284,6 +284,51 @@ $('btnUntisImport').onclick = async () => {
     toast(`${kNeu} Kurse neu, ${kAkt} aktualisiert${fNeu ? `, ${fNeu} Fächer neu (Namen/Farben im Reiter „Fächer“ anpassbar)` : ''}.`);
   }, 'Importieren');
 };
+function fachRaten(text) {
+  const woerter = String(text).replace(/\([^)]*\)/g, ' ').split(/[\s_\-]+/).map((w) => w.replace(/\d+/g, '').toLowerCase()).filter((w) => w.length > 1 || /^[a-zäöü]$/.test(w));
+  for (const w of woerter) {
+    const f = plan.faecher.find((x) => x.name.toLowerCase() === w || (x.kuerzel || '').toLowerCase() === w);
+    if (f) return f;
+  }
+  for (const w of woerter) {
+    const f = plan.faecher.find((x) => x.name.toLowerCase().startsWith(w) && w.length >= 2);
+    if (f) return f;
+  }
+  return null;
+}
+function kursFinden(name, jgName) {
+  const key = C.kursSchluessel(name);
+  const treffer = plan.kurse.filter((k) => C.kursSchluessel(k.name) === key);
+  return treffer.find((k) => !jgName || jgName === byId(plan.jahrgaenge, k.jahrgangId)?.name) || treffer[0] || null;
+}
+$('btnExcelImport').onclick = async () => {
+  const f = await call('excel-open'); if (!f) return;
+  const listen = C.kurseAusBlaettern(f.blaetter);
+  if (!listen.length) { toast('Keine Tabellenblätter gefunden.'); return; }
+  listen.forEach((l) => (l.ziel = kursFinden(l.kurs, l.jahrgang)));
+  dialog(`<h2>Excel-Kurslisten importieren</h2><p class="muted small">${esc(f.name)} · ${listen.length} Tabellenblätter. Die Schülerlisten der gewählten Kurse werden ersetzt.</p>
+    <table class="dlgtab"><tr><th></th><th>Blatt</th><th>Schüler</th><th>wird zu</th></tr>${listen.map((l, i) => `<tr>
+      <td><input type="checkbox" name="b" value="${i}" ${l.namen.length ? 'checked' : ''}></td><td>${esc(l.kurs)}</td><td>${l.namen.length}</td>
+      <td>${l.ziel ? `${esc(l.ziel.name)} <span class="muted">(Jg. ${esc(jgName(l.ziel.jahrgangId))})</span>` : `<i>neuer Kurs</i>${l.jahrgang ? ` <span class="muted">(Jg. ${esc(l.jahrgang)})</span>` : ' <span class="muted">(Jahrgang unbekannt)</span>'}`}</td></tr>`).join('')}</table>`,
+  (form) => {
+    const wahl = [...form.querySelectorAll('input[name=b]:checked')].map((x) => listen[+x.value]);
+    let neu = 0, akt = 0, ohneJg = 0; const alle = new Set();
+    for (const l of wahl) {
+      let k = l.ziel;
+      if (!k) {
+        if (!l.jahrgang) { ohneJg++; continue; }
+        let jg = plan.jahrgaenge.find((j) => j.name === l.jahrgang);
+        if (!jg) { jg = { id: P.uid('j'), name: l.jahrgang, profile: [] }; plan.jahrgaenge.push(jg); }
+        k = neuerKurs(l.kurs, jg.id, fachRaten(l.kurs)?.id || ''); plan.kurse.push(k); neu++;
+      } else akt++;
+      k.schueler = [...l.namen];
+      l.namen.forEach((n) => alle.add(n));
+    }
+    plan.jahrgaenge.sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99));
+    changed();
+    toast(`${akt + neu} Kurse mit ${alle.size} Schüler/innen eingelesen (${neu} Kurse neu).${ohneJg ? ` ${ohneJg} Blätter ohne Jahrgang übersprungen.` : ''}`);
+  }, 'Importieren');
+};
 $('btnKursImport').onclick = async () => {
   if (!plan.jahrgaenge.length) { toast('Bitte zuerst einen Jahrgang anlegen.'); return; }
   const f = await call('open-file', 'Kurslisten (CSV) öffnen', ['csv', 'txt'], 'CSV'); if (!f) return;
