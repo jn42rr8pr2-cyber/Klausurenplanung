@@ -49,6 +49,7 @@
     <div class="toolbar">
       <label>Jahrgang <select id="kuJg"></select></label>
       <button id="btnKursNeu" class="primary">+ Kurs</button>
+      <button id="btnVorgabe" title="Anzahl Klausuren der Kurse in Jg. 11–13 nach der Vorgabetabelle (Fach, Profil, eA/gA, Halbjahr) setzen">Anzahl nach Oberstufen-Vorgabe</button>
       <span class="muted small">Kurse, Stunden und Schülerlisten importierst du im Reiter „Import / Export“.</span>
     </div>
     <div class="card"><table id="kursTab" class="edit"></table></div>
@@ -137,6 +138,7 @@
       <label>Bezeichnung <input id="hjN" placeholder="z. B. 2026/27 – 2. Halbjahr"></label>
       <label>Erster Klausurtag <input id="hjVon" type="date"></label>
       <label>Letzter Klausurtag <input id="hjBis" type="date"></label>
+      <label>Schulhalbjahr (für die Oberstufen-Vorgabe) <select id="hjNr"><option value="1">1. Halbjahr</option><option value="2">2. Halbjahr</option></select></label>
       <h2>Regeln</h2>
       <label>Max. Klausuren je Schüler/in pro Woche <input id="rgWoche" type="number" min="1" max="10"></label>
       <label>Max. Klausuren je Schüler/in pro Tag <input id="rgTag" type="number" min="1" max="3"></label>
@@ -154,6 +156,7 @@
 <script src="../src/ical.js"></script>
 <script src="../src/untisxml.js"></script>
 <script src="../src/untisexport.js"></script>
+<script src="../src/vorgabe.js"></script>
 <script src="../src/planer.js"></script>
 <script src="app.js"></script>
 <script src="signatur.js"></script>

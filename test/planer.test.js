@@ -219,3 +219,20 @@ test('GPU001: BI und bi sind verschiedene Kurse', () => {
   const g = C.parseGpu001('231,"13 BI","Sd","BI","ntw5",1,6,,\n242,"13 GEO","Ra","bi","ntw2",1,6,,\n242,"13 GE","Ra","bi","ntw2",1,6,,\n');
   assert.deepEqual(g.map((x) => [x.titel, x.lehrer, x.klassen.join(',')]), [['13 bi', 'Ra', '13 GEO,13 GE'], ['13 BI', 'Sd', '13 BI']]);
 });
+
+test('Oberstufen-Vorgabe Klausurenanzahl', () => {
+  const V = require('../src/vorgabe');
+  assert.equal(V.zeile('12 MA1:eA', 'Mathematik', 'Ma'), 'MA');
+  assert.equal(V.zeile('12 PS_BI', 'Biologie', 'Bi'), 'PS');
+  assert.equal(V.zeile('11 fr-2.1', 'Französisch', 'Fr'), 'FL');
+  assert.ok(V.istEA('12 MA1:eA') && V.istEA('12 MA1 (eA)') && !V.istEA('12 MA2'));
+  assert.deepEqual(V.anzahl(12, 2, 'MA', [], true), { n: 2, vierstuendig: false });
+  assert.equal(V.anzahl(12, 2, 'MA', [], false).n, 1);
+  assert.equal(V.anzahl(13, 2, 'D', [], true).n, 0);
+  assert.equal(V.anzahl(13, 2, 'D', [], false).n, 1);
+  assert.deepEqual(V.anzahl(12, 2, 'D', ['BI'], true), { n: 2, vierstuendig: true });
+  assert.equal(V.anzahl(11, 2, 'BI', ['BI'], false).n, 2);
+  assert.equal(V.anzahl(11, 2, 'BI', ['GEO', 'WP'], false).n, 1);
+  assert.equal(V.anzahl(12, 1, 'PS', [], false).n, 0);
+  assert.equal(V.anzahl(12, 1, 'GEO', ['WP', 'KU'], false).n, 0);
+});

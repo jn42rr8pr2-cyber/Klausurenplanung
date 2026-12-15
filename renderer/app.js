@@ -633,10 +633,42 @@ function gpuImport(bytes) {
       if (g.raum) k.raum = g.raum;
     }
     plan.jahrgaenge.sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99));
+    const v = vorgabeAnwenden();
     changed();
-    toast(`${akt} Kurse aktualisiert, ${neu} neu angelegt (Stunden, Lehrkraft, Raum, Untis-Nummern). Nicht benötigte Kurse kannst du im Reiter „Kurse“ löschen.`);
+    toast(`${akt} Kurse aktualisiert, ${neu} neu angelegt (Stunden, Lehrkraft, Raum, Untis-Nummern). Klausurenanzahl nach Oberstufen-Vorgabe (${hjNr()}. Halbjahr) für ${v.gesetzt} Kurse gesetzt.`);
   }, 'Importieren');
 }
+// ---------- Oberstufen-Vorgabe (Anzahl Klausuren je Fach/Profil/eA-gA/Halbjahr) ----------
+function hjNr() {
+  if (plan.halbjahr.nr === 1 || plan.halbjahr.nr === 2) return plan.halbjahr.nr;
+  const m = plan.halbjahr.von ? +plan.halbjahr.von.slice(5, 7) : new Date().getMonth() + 1;
+  return m >= 2 && m <= 7 ? 2 : 1; // Feb–Juli = 2. Halbjahr
+}
+function vorgabeAnwenden() {
+  const V = window.KpVorgabe; const hj = hjNr(); let gesetzt = 0; const ohne = [];
+  for (const k of plan.kurse) {
+    const jg = byId(plan.jahrgaenge, k.jahrgangId); const jn = parseInt(jg?.name, 10);
+    if (![11, 12, 13].includes(jn)) continue;
+    const f = fach(k.fachId);
+    const z = V.zeile(k.untisName || k.name, f?.name, f?.kuerzel);
+    if (!z) { ohne.push(k.name); continue; }
+    const profile = (k.profile || []).map((p) => byId(jg.profile, p)?.name).filter(Boolean);
+    const r = V.anzahl(jn, hj, z, profile, V.istEA(k.untisName || k.name));
+    if (!r) { ohne.push(k.name); continue; }
+    k.anzahl = r.n; k.vierstuendig = r.vierstuendig; gesetzt++;
+  }
+  P.klausurenAbgleichen(plan);
+  // eine eA-Arbeit vierstündig: die letzte Klausur des Kurses
+  for (const k of plan.kurse) if (k.vierstuendig && k.anzahl > 0) {
+    const last = plan.klausuren.filter((x) => x.kursId === k.id).sort((a, b) => b.nr - a.nr)[0];
+    if (last && !last.dauer) last.dauer = 4;
+  }
+  return { gesetzt, ohne };
+}
+$('btnVorgabe').onclick = () => {
+  const v = vorgabeAnwenden(); changed();
+  toast(`Klausurenanzahl für ${v.gesetzt} Kurse (Jg. 11–13, ${hjNr()}. Halbjahr) gesetzt.${v.ohne.length ? ` Ohne Vorgabe: ${v.ohne.slice(0, 6).join(', ')}${v.ohne.length > 6 ? ' …' : ''}` : ''}`);
+};
 function gruppenZuordnen(gruppen) {
   for (const g of gruppen) {
     const t = g.titel.toLowerCase();
@@ -675,7 +707,7 @@ $('btnIcalUebernehmen').onclick = () => {
 
 // ================= REGELN =================
 function renderRegeln() {
-  $('hjN').value = plan.halbjahr.name || ''; $('hjVon').value = plan.halbjahr.von || ''; $('hjBis').value = plan.halbjahr.bis || '';
+  $('hjN').value = plan.halbjahr.name || ''; $('hjVon').value = plan.halbjahr.von || ''; $('hjBis').value = plan.halbjahr.bis || ''; $('hjNr').value = String(hjNr());
   $('rgWoche').value = plan.regeln.maxProWoche; $('rgTag').value = plan.regeln.maxProTag;
   $('rgAbstand').value = plan.regeln.abstandStandard; $('rgUnt').checked = !!plan.regeln.nurUnterrichtstage; $('rgFach').checked = plan.regeln.fachGleicherTag !== false;
 }
@@ -683,6 +715,7 @@ const bind = (id, fn) => $(id).addEventListener('change', (e) => { fn(e.target);
 bind('hjN', (t) => (plan.halbjahr.name = t.value.trim()));
 bind('hjVon', (t) => (plan.halbjahr.von = t.value));
 bind('hjBis', (t) => (plan.halbjahr.bis = t.value));
+bind('hjNr', (t) => (plan.halbjahr.nr = +t.value));
 bind('rgWoche', (t) => (plan.regeln.maxProWoche = Math.max(1, +t.value || 1)));
 bind('rgTag', (t) => (plan.regeln.maxProTag = Math.max(1, +t.value || 1)));
 bind('rgAbstand', (t) => (plan.regeln.abstandStandard = Math.max(0, +t.value || 0)));
