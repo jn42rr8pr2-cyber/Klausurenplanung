@@ -23,7 +23,7 @@ jobs:
           node-version: 22
       - run: npm ci
       - name: SheetJS-Version prüfen
-        run: node -e "const v=require('xlsx/package.json').version; if (v !== '0.20.3') { console.error('xlsx ' + v); process.exit(1) } console.log('xlsx', v)"
+        run: node -e "const v=require('xlsx').version; if (v !== '0.20.3') { console.error('xlsx ' + v); process.exit(1) } console.log('xlsx', v)"
       - name: Signatur-Datum setzen
         shell: bash
         run: sed -i.bak "s/SIGNATUR_DATUM = '[0-9-]*'/SIGNATUR_DATUM = '$(git log -1 --format=%cs)'/" renderer/signatur.js && rm renderer/signatur.js.bak
