@@ -4,6 +4,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const byId = (arr, id) => arr.find((x) => x.id === id);
 const FARBEN = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac', '#2f6f9f', '#c05780'];
+// Untis-Fachkürzel ohne Klausuren (Sport, hos, UuA)
+const OHNE_KLAUSUR = ['sp', 'hos', 'uua'];
 const LAGEN = [['frei', 'egal'], ['früh', 'früh im Halbjahr'], ['mitte', 'gleichmäßig'], ['spät', 'spät im Halbjahr']];
 
 let plan = P.neuerPlan();
@@ -360,11 +362,12 @@ function renderStamm() {
     <div class="profile">${j.profile.map((p) => `<span class="tagchip">${esc(p.name)} <button type="button" data-a="pdel" data-p="${p.id}">✕</button></span>`).join('') || '<span class="muted small">keine Profile</span>'}
       <input data-f="pneu" placeholder="+ Profil (Enter)" class="kurz"></div></div>`).join('')
     : '<p class="muted">Noch keine Jahrgänge.</p>';
-  $('fachTab').innerHTML = `<tr><th>Fach</th><th>Kürzel</th><th>Farbe</th><th>Abstand (Tage)</th><th></th></tr>` +
+  $('fachTab').innerHTML = `<tr><th>Fach</th><th>Kürzel</th><th>Farbe</th><th>Abstand (Tage)</th><th>keine Klausuren</th><th></th></tr>` +
     plan.faecher.map((f) => `<tr data-id="${f.id}"><td><input data-f="name" value="${esc(f.name)}"></td>
       <td><input data-f="kuerzel" value="${esc(f.kuerzel || '')}" class="kurz"></td>
       <td><input data-f="farbe" type="color" value="${f.farbe || '#8a94a6'}"></td>
       <td><input data-f="abstand" type="number" min="0" value="${f.abstand ?? ''}" placeholder="${plan.regeln.abstandStandard}"></td>
+      <td><input data-f="ohneKlausur" type="checkbox" ${f.ohneKlausur ? 'checked' : ''}></td>
       <td><button type="button" data-a="fdel">✕</button></td></tr>`).join('');
 }
 $('btnJgNeu').onclick = () => {
@@ -400,18 +403,23 @@ $('jgListe').addEventListener('click', (e) => {
 });
 $('btnFachNeu').onclick = () => { plan.faecher.push({ id: P.uid('f'), name: 'Neues Fach', kuerzel: '', farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }); changed(); };
 $('btnFachStd').onclick = () => {
-  const std = [['Deutsch', 'De'], ['Mathematik', 'Ma'], ['Englisch', 'En'], ['Französisch', 'Fr'], ['Latein', 'La'], ['Spanisch', 'Sp'], ['Dänisch', 'Dä'],
+  const std = [['Deutsch', 'De'], ['Mathematik', 'Ma'], ['Englisch', 'En'], ['Französisch', 'Fr'], ['Latein', 'La'], ['Spanisch', 'Spa'], ['Dänisch', 'Dä'],
     ['Physik', 'Ph'], ['Chemie', 'Ch'], ['Biologie', 'Bi'], ['Informatik', 'If'], ['Geschichte', 'Ge'], ['Geographie', 'Geo'], ['Wirtschaft/Politik', 'WiPo'],
-    ['Philosophie', 'Phil'], ['Religion', 'Re'], ['Kunst', 'Ku'], ['Musik', 'Mu'], ['Sport', 'Spo']];
+    ['Philosophie', 'Phil'], ['Religion', 'Re'], ['Kunst', 'Ku'], ['Musik', 'Mu'], ['Sport', 'Sp']];
   let n = 0;
   for (const [name, kuerzel] of std) if (!plan.faecher.some((f) => f.name === name)) {
-    plan.faecher.push({ id: P.uid('f'), name, kuerzel, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }); n++;
+    plan.faecher.push({ id: P.uid('f'), name, kuerzel, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null, ohneKlausur: OHNE_KLAUSUR.includes(kuerzel.toLowerCase()) }); n++;
   }
   changed(); toast(`${n} Fächer eingefügt.`);
 };
 $('fachTab').addEventListener('change', (e) => {
   const tr = e.target.closest('tr[data-id]'); const f = e.target.dataset.f; if (!tr || !f) return;
   const fa = byId(plan.faecher, tr.dataset.id);
+  if (f === 'ohneKlausur') {
+    fa.ohneKlausur = e.target.checked;
+    plan.kurse.forEach((k) => { if (k.fachId === fa.id) k.anzahl = fa.ohneKlausur ? 0 : (k.anzahl || 2); });
+    changed(); toast(fa.ohneKlausur ? `${fa.name}: Kurse bekommen keine Klausuren mehr.` : `${fa.name}: Kurse bekommen wieder Klausuren.`); return;
+  }
   fa[f] = f === 'abstand' ? (e.target.value === '' ? null : +e.target.value) : e.target.value;
   changed(false);
 });
@@ -535,7 +543,7 @@ function fachAusUntis(code) {
   const base = String(code).replace(/:.*$/, '').replace(/^ps_/i, '').replace(/\d+$/, '').trim();
   const bl = base.toLowerCase();
   let fa = plan.faecher.find((x) => (x.kuerzel || '').toLowerCase() === bl || x.name.toLowerCase() === bl) || fachRaten(base);
-  if (!fa && base) { fa = { id: P.uid('f'), name: base, kuerzel: base, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null }; plan.faecher.push(fa); }
+  if (!fa && base) { fa = { id: P.uid('f'), name: base, kuerzel: base, farbe: FARBEN[plan.faecher.length % FARBEN.length], abstand: null, ohneKlausur: OHNE_KLAUSUR.includes(bl) }; plan.faecher.push(fa); }
   return fa;
 }
 function gpuImport(bytes) {
@@ -574,7 +582,8 @@ function gpuImport(bytes) {
         if (!p) { p = { id: P.uid('p'), name: pn }; jg.profile.push(p); }
         return p.id;
       });
-      if (!k.fachId) k.fachId = fachAusUntis(g.fach)?.id || '';
+      k.fachId = fachAusUntis(g.fach)?.id || k.fachId;
+      if (fach(k.fachId)?.ohneKlausur) k.anzahl = 0;
       k.stundenplan = P.dedupSlots(g.slots);
       k.untisName = g.kurs; k.untisUnr = [...g.unr];
       if (g.lehrer) k.lehrer = g.lehrer;
@@ -637,10 +646,26 @@ bind('rgAbstand', (t) => (plan.regeln.abstandStandard = Math.max(0, +t.value || 
 bind('rgUnt', (t) => (plan.regeln.nurUnterrichtstage = t.checked));
 
 // ================= DATEI =================
+// ältere Planungen: Sport = "Sp" (wie in Untis), Spanisch = "Spa"; hos/UuA/Sport ohne Klausuren
+function faecherMigrieren() {
+  if (plan.faecherV >= 1) return;
+  const spa = plan.faecher.find((f) => f.name === 'Spanisch' && f.kuerzel === 'Sp');
+  const spo = plan.faecher.find((f) => f.name === 'Sport' && f.kuerzel === 'Spo');
+  if (spa) spa.kuerzel = 'Spa';
+  if (spo) spo.kuerzel = 'Sp';
+  for (const k of plan.kurse) {
+    const code = String(k.untisName || '').replace(/^\d{1,2}\s+/, '').replace(/:.*$/, '').replace(/\d+$/, '').toLowerCase();
+    if (spa && spo && k.fachId === spa.id && code === 'sp') k.fachId = spo.id;
+  }
+  for (const f of plan.faecher) if (OHNE_KLAUSUR.includes((f.kuerzel || '').toLowerCase()) || OHNE_KLAUSUR.includes(f.name.toLowerCase())) f.ohneKlausur = true;
+  for (const k of plan.kurse) if (fach(k.fachId)?.ohneKlausur) k.anzahl = 0;
+  plan.faecherV = 1;
+}
 function laden(obj) {
   const base = P.neuerPlan();
   plan = { ...base, ...obj, regeln: { ...base.regeln, ...(obj.regeln || {}) }, halbjahr: { ...base.halbjahr, ...(obj.halbjahr || {}) }, ical: { ...base.ical, ...(obj.ical || {}) } };
   if (plan.raster.length === 10 && plan.raster[0].beginn === '07:45' && plan.raster[9].ende === '16:45') plan.raster = P.standardRaster();
+  faecherMigrieren();
   ui.jg = ''; changed();
 }
 $('btnNeu').onclick = () => {
