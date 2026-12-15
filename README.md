@@ -7,7 +7,7 @@ Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbja
 - Sperrtermine: Ferien per CSV (`von;bis;Bezeichnung`), Blocktermine von Hand, optional nur für einzelne Jahrgänge
 - Kurse aus WebUntis-Unterrichtsexport (Fach, Lehrkraft, Profile aus Klassen wie „11 BI“)
 - Kurslisten aus Excel (ein Tabellenblatt je Kurs) oder CSV (`Kurs;Nachname;Vorname;Profil`) – verhindert Überschneidungen bei gemeinsamen Schülern
-- Stundenplan per Untis GPU001.TXT (Zuordnung über Jahrgang, Fach, Lehrkraft), Untis-XML, iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
+- Stundenplan per Untis GPU001.TXT (Kurs = Jahrgang + Fach-Spalte, z. B. „11 MA1“; Sek I = Fach + Klasse), Untis-XML, iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
 - Automatischer Verteilungsvorschlag, danach Verschieben per Ziehen; Konflikte werden angezeigt
 - PDF-Export (Wochenübersicht + Terminliste je Jahrgang)
 

@@ -154,7 +154,12 @@
   }
 
   // Kursnamen vergleichbar machen: Groß/klein, Leerzeichen und Zusätze in Klammern ignorieren
-  const kursSchluessel = (s) => String(s || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s_\-.]+/g, '');
+  // genau=true: Zusätze wie "(eA)" bzw. ":eA" bleiben als "ea" erhalten; sonst werden sie entfernt
+  const kursSchluessel = (s, genau) => {
+    let t = String(s || '').toLowerCase();
+    t = genau ? t.replace(/[():]/g, ' ') : t.replace(/\([^)]*\)/g, '').replace(/:.*$/, '');
+    return t.replace(/[\s_\-.]+/g, '');
+  };
 
   // Untis-Stundenplan GPU001.TXT: Unr, Klasse, Lehrer, Fach, Raum, Tag (1=Mo), Stunde, …
   // Ergebnis: Gruppen je Jahrgang + Fach + Lehrkraft mit Wochenstunden [{tag, stunde}]
@@ -167,8 +172,14 @@
       if (!fach || !(tag >= 1 && tag <= 5) || !(stunde >= 1)) continue;
       const jahrgang = (klasse.match(/^\s*(\d{1,2})/) || [])[1] || '';
       if (!jahrgang) continue; // z. B. Referendare, Sonderpläne
-      const key = `${jahrgang}|${fach.toLowerCase()}|${lehrer.toLowerCase()}`;
-      const g = map.get(key) || { jahrgang, fach, lehrer, klassen: [], unr: [], slots: [] };
+      // Oberstufe ("11 BI"): Fach-Spalte ist der Kurs ("MA1" -> "11 MA1"), gilt für alle Profile.
+      // Sek I ("7b"): Kurs = Fach + Klasse.
+      const oberstufe = /^\s*\d{1,2}\s+\S/.test(klasse);
+      const kurs = oberstufe ? `${jahrgang} ${fach}` : `${fach} ${klasse}`;
+      const key = kurs.toLowerCase();
+      const g = map.get(key) || { kurs, jahrgang, fach, lehrer: '', lehrerListe: [], klassen: [], unr: [], slots: [] };
+      if (lehrer && !g.lehrerListe.includes(lehrer)) g.lehrerListe.push(lehrer);
+      g.lehrer = g.lehrerListe.join(', ');
       if (klasse && !g.klassen.includes(klasse)) g.klassen.push(klasse);
       if (unr && !g.unr.includes(unr)) g.unr.push(unr);
       if (!g.slots.some((x) => x.tag === tag && x.stunde === stunde)) g.slots.push({ tag, stunde });
@@ -177,10 +188,10 @@
     return [...map.values()].map((g) => ({
       ...g,
       slots: g.slots.sort((a, b) => a.tag - b.tag || a.stunde - b.stunde),
-      titel: `${g.fach} · ${g.lehrer || '–'} · Jg. ${g.jahrgang}`,
-      info: g.klassen.join(', '),
+      titel: g.kurs,
+      info: [g.lehrer, g.klassen.join(', ')].filter(Boolean).join(' · '),
       anzahl: g.slots.length
-    })).sort((a, b) => (+a.jahrgang - +b.jahrgang) || a.fach.localeCompare(b.fach, 'de') || a.lehrer.localeCompare(b.lehrer, 'de'));
+    })).sort((a, b) => (+a.jahrgang - +b.jahrgang) || a.kurs.localeCompare(b.kurs, 'de'));
   }
 
   const api = { parseGpu001, schuelerName, kurseAusBlaettern, kursSchluessel, parseUntisUnterricht, decode, parseRows, parseDate, parseFerien, parseKurse };

@@ -297,9 +297,13 @@ function fachRaten(text) {
   return null;
 }
 function kursFinden(name, jgName) {
-  const key = C.kursSchluessel(name);
-  const treffer = plan.kurse.filter((k) => C.kursSchluessel(k.name) === key);
-  return treffer.find((k) => !jgName || jgName === byId(plan.jahrgaenge, k.jahrgangId)?.name) || treffer[0] || null;
+  for (const genau of [true, false]) {
+    const key = C.kursSchluessel(name, genau);
+    const treffer = plan.kurse.filter((k) => C.kursSchluessel(k.name, genau) === key);
+    const t = treffer.find((k) => !jgName || jgName === byId(plan.jahrgaenge, k.jahrgangId)?.name) || treffer[0];
+    if (t) return t;
+  }
+  return null;
 }
 $('btnExcelImport').onclick = async () => {
   const f = await call('excel-open'); if (!f) return;
@@ -511,6 +515,11 @@ $('btnXmlDatei').onclick = async () => {
 };
 // Kurs zu einer GPU001-Gruppe (Jahrgang + Fach + Lehrkraft)
 function gpuKurs(g) {
+  for (const genau of [true, false]) {
+    const key = C.kursSchluessel(g.kurs, genau);
+    const k0 = plan.kurse.find((k) => C.kursSchluessel(k.name, genau) === key && byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang);
+    if (k0) return k0;
+  }
   const fl = g.fach.toLowerCase(), ll = (g.lehrer || '').toLowerCase();
   const kand = plan.kurse.filter((k) => byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang).filter((k) => {
     const f = fach(k.fachId);
@@ -518,8 +527,11 @@ function gpuKurs(g) {
       k.name.toLowerCase().split(/[\s\d_]+/).includes(fl);
     return fachOk;
   });
-  const mitLehrer = kand.filter((k) => (k.lehrer || '').toLowerCase().split(/[,;\s]+/).includes(ll));
-  return mitLehrer[0] || (kand.length === 1 && !kand[0].lehrer ? kand[0] : null);
+  const mitLehrer = kand.filter((k) => ll.split(/[,;\s]+/).some((l) => l && (k.lehrer || '').toLowerCase().split(/[,;\s]+/).includes(l)));
+  const klassen = g.klassen.filter((c) => !/\s/.test(c)).map((c) => c.toLowerCase());
+  const mitKlasse = kand.filter((k) => klassen.some((c) => k.name.toLowerCase().replace(/\s+/g, '').endsWith(c)));
+  if (klassen.length) return mitKlasse.length === 1 ? mitKlasse[0] : null; // Sek I: nur passende Klasse
+  return mitLehrer[0] || null;
 }
 $('btnGpuDatei').onclick = async () => {
   const f = await call('open-file', 'Untis-Stundenplan (GPU001.TXT) öffnen', ['txt', 'csv'], 'Untis GPU'); if (!f) return;
