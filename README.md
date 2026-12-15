@@ -22,10 +22,13 @@ Entwicklung: `npm install`, `npm start`, `npm test`.
 ## Datenschutz und Sicherheit
 
 - Das Programm arbeitet nur lokal und baut keine Internetverbindung auf.
-- Der automatisch gesicherte Plan liegt verschlüsselt im Benutzerordner (`plan.enc`, Windows: DPAPI, macOS: Schlüsselbund). Eine alte unverschlüsselte `plan.json` wird beim ersten Speichern ersetzt.
+- Der automatisch gesicherte Plan liegt verschlüsselt im Benutzerprofil (`plan.enc`, Windows: DPAPI, macOS: Schlüsselbund). Das schützt vor anderen Benutzerkonten und vor dem Auslesen der Festplatte, nicht vor Programmen, die unter dem eigenen Konto laufen. Eine alte unverschlüsselte `plan.json` wird beim ersten Speichern ersetzt.
+- `plan.enc` ist an Gerät und Benutzerkonto gebunden. Für Sicherungen und Umzüge „Speichern …“ nutzen.
+- Ist die Verschlüsselung nicht verfügbar oder `plan.enc` nicht lesbar (z. B. nach einem Update der unsignierten Mac-App), speichert das Programm nicht automatisch, überschreibt nichts und zeigt oben eine Warnung.
+- Importdateien sind auf 20 MB begrenzt.
 - Mit „Speichern …“ exportierte `.klausurplan.json`-Dateien sind **nicht** verschlüsselt: nur auf dienstlichen, geschützten Laufwerken ablegen.
 - „Alles löschen“ (Reiter Import / Export) entfernt alle Daten, z. B. zum Halbjahresende.
-- Jedes Release enthält SHA-256-Prüfsummen (`*.sha256`). Prüfen unter Windows: `certutil -hashfile <Datei> SHA256`, macOS: `shasum -a 256 <Datei>`.
+- Installer werden nur manuell gebaut (Actions → „Installer bauen“ → Run workflow) und erst nach Freigabe in der Umgebung `release` veröffentlicht. Jedes Release enthält SHA-256-Prüfsummen (`*.sha256`). Prüfen unter Windows: `certutil -hashfile <Datei> SHA256`, macOS: `shasum -a 256 <Datei>`.
 
 ## Lizenz
 

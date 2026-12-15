@@ -42,39 +42,59 @@ const handle = (name, fn) => ipcMain.handle(name, async (e, ...args) => {
 });
 
 // ---------- Automatisch speichern ----------
+// Automatische Sicherung nur verschlüsselt. Kann eine vorhandene plan.enc nicht gelesen werden
+// (z. B. Schlüsselbund nach Update), wird nichts überschrieben: autoGesperrt bleibt gesetzt.
+let autoGesperrt = false;
 function autoLaden() {
-  if (fs.existsSync(encDatei()) && safeStorage.isEncryptionAvailable()) {
-    return JSON.parse(safeStorage.decryptString(fs.readFileSync(encDatei())));
+  const verfuegbar = safeStorage.isEncryptionAvailable();
+  if (fs.existsSync(encDatei())) {
+    try {
+      if (!verfuegbar) throw new Error('Verschlüsselung nicht verfügbar');
+      return { plan: JSON.parse(safeStorage.decryptString(fs.readFileSync(encDatei()))), verschluesselt: true };
+    } catch (e) {
+      autoGesperrt = true;
+      return { fehler: 'Der gesicherte Plan (plan.enc) kann nicht entschlüsselt werden. Er wird nicht überschrieben. '
+        + 'Automatisches Speichern ist ausgeschaltet. Bitte eine mit „Speichern …“ exportierte Datei laden.' };
+    }
   }
-  return fs.existsSync(klarDatei()) ? JSON.parse(fs.readFileSync(klarDatei(), 'utf8')) : null;
+  if (!verfuegbar) {
+    autoGesperrt = true;
+    return { fehler: 'Verschlüsselung ist auf diesem Gerät nicht verfügbar. Automatisches Speichern ist ausgeschaltet. '
+      + 'Bitte mit „Speichern …“ sichern.' };
+  }
+  // alte Klartext-Datei (bis v0.9.x): laden, beim nächsten Speichern verschlüsselt ersetzen
+  return { plan: fs.existsSync(klarDatei()) ? JSON.parse(fs.readFileSync(klarDatei(), 'utf8')) : null, verschluesselt: true };
 }
 function autoSpeichern(plan) {
-  const json = JSON.stringify(plan);
-  if (safeStorage.isEncryptionAvailable()) {
-    fs.writeFileSync(encDatei(), safeStorage.encryptString(json));
-    // alte Klartext-Datei entfernen (Umstellung ab v0.10.0)
-    if (fs.existsSync(klarDatei())) fs.rmSync(klarDatei(), { force: true });
-  } else {
-    fs.writeFileSync(klarDatei(), json);
-  }
+  if (autoGesperrt || !safeStorage.isEncryptionAvailable()) return false;
+  fs.writeFileSync(encDatei(), safeStorage.encryptString(JSON.stringify(plan)));
+  if (fs.existsSync(klarDatei())) fs.rmSync(klarDatei(), { force: true });
   return true;
 }
 handle('auto-load', async () => autoLaden());
 handle('auto-save', async (plan) => autoSpeichern(plan));
 
 // ---------- Dateien ----------
+const MAX_DATEI = 20e6;
+function pruefeGroesse(f) {
+  if (fs.statSync(f).size > MAX_DATEI) throw new Error(`${path.basename(f)} ist zu groß (höchstens ${MAX_DATEI / 1e6} MB).`);
+  return f;
+}
+// Nur selbst gespeicherte Dateien dürfen im Ordner gezeigt werden.
+const gespeichert = new Set();
+const merke = (f) => { if (f) gespeichert.add(f); return f; };
 async function saveDialog(title, defaultName, ext, label) {
   const r = await dialog.showSaveDialog(win, {
-    title, defaultPath: path.join(app.getPath('documents'), defaultName),
+    title, defaultPath: path.join(app.getPath('downloads'), defaultName),
     filters: [{ name: label, extensions: [ext] }]
   });
-  return r.canceled ? null : r.filePath;
+  return r.canceled ? null : merke(r.filePath);
 }
 
 handle('open-file', async (title, exts, label) => {
   const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: label, extensions: exts }] });
   if (r.canceled || !r.filePaths[0]) return null;
-  const f = r.filePaths[0];
+  const f = pruefeGroesse(r.filePaths[0]);
   return { name: path.basename(f), bytes: new Uint8Array(fs.readFileSync(f)) };
 });
 
@@ -83,6 +103,7 @@ handle('excel-open', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Excel-Kurslisten öffnen', properties: ['openFile'],
     filters: [{ name: 'Excel', extensions: ['xls', 'xlsx', 'ods'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
+  pruefeGroesse(r.filePaths[0]);
   const XLSX = require('xlsx');
   const wb = XLSX.read(fs.readFileSync(r.filePaths[0]), { type: 'buffer' });
   return {
@@ -110,7 +131,7 @@ handle('plan-save', async (plan, name) => {
 handle('export-pdf', async (html, baseName, quer) => {
   const file = await saveDialog('Als PDF speichern', `${baseName}.pdf`, 'pdf', 'PDF');
   if (!file) return null;
-  const pw = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+  const pw = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   try {
     await pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     const pdf = await pw.webContents.printToPDF({
@@ -122,4 +143,4 @@ handle('export-pdf', async (html, baseName, quer) => {
   return file;
 });
 
-handle('show-file', async (f) => { shell.showItemInFolder(f); return true; });
+handle('show-file', async (f) => { if (!gespeichert.has(f)) return false; shell.showItemInFolder(f); return true; });

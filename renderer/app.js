@@ -17,10 +17,10 @@ function toast(msg) {
 }
 const call = async (...a) => { try { return await window.api.call(...a); } catch (e) { toast('Fehler: ' + e.message); return null; } };
 
-let saveTimer;
+let saveTimer, autoAus = false;
 function changed(rerender = true) {
   P.klausurenAbgleichen(plan);
-  clearTimeout(saveTimer); saveTimer = setTimeout(() => call('auto-save', plan), 400);
+  if (!autoAus) { clearTimeout(saveTimer); saveTimer = setTimeout(() => call('auto-save', plan), 400); }
   if (rerender) { clearTimeout(changed.r); changed.r = setTimeout(render, 0); }
 }
 
@@ -810,8 +810,12 @@ function pdfHtml(jgs, opt) {
 
 // ================= START =================
 (async () => {
-  const saved = await call('auto-load');
-  if (saved) laden(saved); else { ui.tab = 'regeln'; render(); }
+  const r = await call('auto-load');
+  if (!r || r.fehler) {
+    autoAus = true;
+    const w = $('autoWarn'); w.textContent = '⚠ ' + (r ? r.fehler : 'Gesicherter Plan konnte nicht geladen werden. Automatisches Speichern ist ausgeschaltet.'); w.hidden = false;
+  }
+  if (r && r.plan) laden(r.plan); else { ui.tab = 'regeln'; render(); }
 })();
 
 // ================= DARK MODE =================
