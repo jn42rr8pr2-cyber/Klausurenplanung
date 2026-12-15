@@ -103,10 +103,9 @@
           <button id="btnUntisImport">WebUntis-CSV importieren …</button>
         </div>
         <div class="io">
-          <div><b>Untis-XML</b> oder <b>iCal</b> – Stunden einzelner Kurse<br><span class="muted small">Danach unten den Kursen zuordnen und übernehmen.</span></div>
-          <span><button id="btnXmlDatei">XML …</button> <button id="btnIcsDatei">.ics …</button></span>
+          <div><b>Untis-XML</b> – Stunden einzelner Kurse<br><span class="muted small">Danach unten den Kursen zuordnen und übernehmen.</span></div>
+          <button id="btnXmlDatei">XML importieren …</button>
         </div>
-        <div class="row"><input id="icalUrl" class="wide" placeholder="iCal-Abo: https://… oder webcal://… (WebUntis: Profil → Freigaben)"><button id="btnIcalLaden">Abo laden</button></div>
         <table id="icalTab" class="edit"></table>
         <button id="btnIcalUebernehmen" hidden class="primary">Zuordnungen übernehmen</button>
       </div>
@@ -153,7 +152,6 @@
 <div id="toast" hidden></div>
 
 <script src="../src/csv.js"></script>
-<script src="../src/ical.js"></script>
 <script src="../src/untisxml.js"></script>
 <script src="../src/untisexport.js"></script>
 <script src="../src/vorgabe.js"></script>

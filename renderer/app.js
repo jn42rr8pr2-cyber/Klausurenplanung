@@ -1,5 +1,5 @@
 // Klausurenplanung – Oberfläche
-const P = window.KpPlaner, C = window.KpCsv, I = window.KpIcal;
+const P = window.KpPlaner, C = window.KpCsv;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const byId = (arr, id) => arr.find((x) => x.id === id);
@@ -506,7 +506,6 @@ $('sperrTab').addEventListener('click', (e) => {
 
 // ================= STUNDENPLAN / iCal =================
 function renderIo() {
-  $('icalUrl').value = plan.ical.url || '';
   $('ioJg').innerHTML = jgOptions($('ioJg').value || '', true);
   renderIcalTab();
 }
@@ -535,12 +534,6 @@ $('btnRasterPlus').onclick = () => {
   plan.raster.push({ nr: plan.raster.length + 1, beginn: l?.ende || '08:00', ende: l?.ende || '08:45', frBeginn: '', frEnde: '' }); changed();
 };
 $('btnRasterStd').onclick = () => { plan.raster = P.standardRaster(); changed(); toast('Standardzeiten eingetragen.'); };
-function icalVerarbeiten(text) {
-  const ev = I.parseIcs(text);
-  if (!ev.length) { toast('Keine Termine im Kalender gefunden.'); return; }
-  gruppenZuordnen(I.gruppieren(ev, (tag) => P.rasterFuer(plan.raster, tag)));
-  toast(`${ev.length} Termine, ${plan.ical.gruppen.length} verschiedene Unterrichte gefunden.`);
-}
 $('btnXmlDatei').onclick = async () => {
   const f = await call('open-file', 'Untis-XML öffnen', ['xml'], 'XML'); if (!f) return;
   const g = window.KpUntisXml.parseUntisXml(C.decode(f.bytes));
@@ -681,13 +674,6 @@ function gruppenZuordnen(gruppen) {
   gruppen.sort((a, b) => (b.kursId ? 1 : 0) - (a.kursId ? 1 : 0));
   plan.ical.gruppen = gruppen; changed();
 }
-$('btnIcalLaden').onclick = async () => {
-  plan.ical.url = $('icalUrl').value.trim();
-  const text = await call('ical-fetch', plan.ical.url); if (text) icalVerarbeiten(text);
-};
-$('btnIcsDatei').onclick = async () => {
-  const f = await call('open-file', 'iCal-Datei öffnen', ['ics', 'ical', 'ifb', 'icalendar'], 'iCal'); if (f) icalVerarbeiten(C.decode(f.bytes));
-};
 $('icalTab').addEventListener('change', (e) => {
   const tr = e.target.closest('tr[data-i]'); if (tr) plan.ical.gruppen[+tr.dataset.i].kursId = e.target.value;
 });

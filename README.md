@@ -8,7 +8,7 @@ Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbja
 - Kurse aus WebUntis-Unterrichtsexport (Fach, Lehrkraft, Profile aus Klassen wie „11 BI“)
 - Kurslisten aus Excel (ein Tabellenblatt je Kurs)
 - Alle Importe/Exporte im Reiter „Import / Export“ (GPU001.TXT legt Kurse direkt an) (`Kurs;Nachname;Vorname;Profil`) – verhindert Überschneidungen bei gemeinsamen Schülern
-- Stundenplan per Untis GPU001.TXT (Kurs = Jahrgang + Fach-Spalte, z. B. „11 MA1“; Sek I = Fach + Klasse), Untis-XML, iCal-Abo (z. B. WebUntis) oder von Hand („Mo 1-2, Do 3“)
+- Stundenplan per Untis GPU001.TXT (Kurs = Jahrgang + Fach-Spalte, z. B. „11 MA1“; Sek I = Fach + Klasse), Untis-XML oder von Hand („Mo 1-2, Do 3“)
 - Klausurenanzahl Jg. 11–13 nach Oberstufen-Vorgabe (Fach, Profil, eA/gA, Halbjahr; src/vorgabe.js)
 - Gleiche Fächer eines Jahrgangs mit parallelem Unterricht werden gekoppelt (nur wenn alle Klausurstunden parallel liegen; abschaltbar)
 - Automatischer Verteilungsvorschlag, danach Verschieben per Ziehen; Konflikte werden angezeigt
@@ -18,3 +18,15 @@ Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbja
 Installer: GitHub → Actions → „Installer bauen“ → Run workflow. Die .exe erscheint unter Releases.
 
 Entwicklung: `npm install`, `npm start`, `npm test`.
+
+## Datenschutz und Sicherheit
+
+- Das Programm arbeitet nur lokal und baut keine Internetverbindung auf.
+- Der automatisch gesicherte Plan liegt verschlüsselt im Benutzerordner (`plan.enc`, Windows: DPAPI, macOS: Schlüsselbund). Eine alte unverschlüsselte `plan.json` wird beim ersten Speichern ersetzt.
+- Mit „Speichern …“ exportierte `.klausurplan.json`-Dateien sind **nicht** verschlüsselt: nur auf dienstlichen, geschützten Laufwerken ablegen.
+- „Alles löschen“ (Reiter Import / Export) entfernt alle Daten, z. B. zum Halbjahresende.
+- Jedes Release enthält SHA-256-Prüfsummen (`*.sha256`). Prüfen unter Windows: `certutil -hashfile <Datei> SHA256`, macOS: `shasum -a 256 <Datei>`.
+
+## Lizenz
+
+MIT, © 2026 Felix Bartels (siehe LICENSE).

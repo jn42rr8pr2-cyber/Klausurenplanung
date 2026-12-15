@@ -22,6 +22,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - name: SheetJS-Version prüfen
+        run: node -e "const v=require('xlsx/package.json').version; if (v !== '0.20.3') { console.error('xlsx ' + v); process.exit(1) } console.log('xlsx', v)"
       - name: Signatur-Datum setzen
         shell: bash
         run: sed -i.bak "s/SIGNATUR_DATUM = '[0-9-]*'/SIGNATUR_DATUM = '$(git log -1 --format=%cs)'/" renderer/signatur.js && rm renderer/signatur.js.bak
@@ -41,13 +43,39 @@ jobs:
       - name: Windows-Installer
         if: runner.os == 'Windows'
         run: npx electron-builder --win --publish never
+      - name: Prüfsummen (SHA-256)
+        shell: bash
+        run: |
+          node -e "
+          const fs = require('fs'), c = require('crypto');
+          for (const f of fs.readdirSync('dist').filter((f) => /\.(exe|dmg)$/.test(f))) {
+            const h = c.createHash('sha256').update(fs.readFileSync('dist/' + f)).digest('hex');
+            fs.writeFileSync('dist/' + f + '.sha256', h + '  ' + f + '\n');
+            console.log(h, f);
+          }"
       - uses: actions/upload-artifact@v4
         with:
           name: Klausurenplanung-${{ runner.os }}
           path: |
             dist/*.dmg
             dist/*.exe
+            dist/*.sha256
           if-no-files-found: error
+
+  release:
+    # Wartet auf manuelle Freigabe (Settings → Environments → release → Required reviewers)
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version lesen
+        id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Als Release veröffentlichen
         uses: softprops/action-gh-release@v2
         with:
@@ -57,3 +85,4 @@ jobs:
           files: |
             dist/*.dmg
             dist/*.exe
+            dist/*.sha256

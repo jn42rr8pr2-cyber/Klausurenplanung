@@ -7,7 +7,6 @@ const ERLAUBT = new Set([
   'open-file',
   'excel-open',
   'plan-save',
-  'ical-fetch',
   'export-pdf',
   'export-text',
   'show-file'

@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const P = require('../src/planer');
 const C = require('../src/csv');
-const I = require('../src/ical');
 
 function beispiel() {
   const plan = P.neuerPlan();
@@ -74,30 +73,12 @@ test('CSV: Ferien und Kurse', () => {
   assert.equal(k.eintraege[1].profil, 'spr');
 });
 
-test('iCal: Wochenmuster aus Terminen', () => {
-  const ics = [
-    'BEGIN:VCALENDAR',
-    'BEGIN:VEVENT', 'DTSTART:20270201T074500', 'DTEND:20270201T091500', 'SUMMARY:Ma 12a', 'END:VEVENT',
-    'BEGIN:VEVENT', 'DTSTART:20270208T074500', 'DTEND:20270208T091500', 'SUMMARY:Ma 12a', 'END:VEVENT',
-    'BEGIN:VEVENT', 'DTSTART:20270204T093500', 'DTEND:20270204T102000', 'SUMMARY:Ma 12a', 'END:VEVENT',
-    'BEGIN:VEVENT', 'DTSTART:20270202T093500', 'DTEND:20270202T110500', 'SUMMARY:Ph 12', 'STATUS:CANCELLED', 'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
-  const ev = I.parseIcs(ics);
-  assert.equal(ev.length, 3);
-  const g = I.gruppieren(ev, P.neuerPlan().raster);
-  assert.equal(g.length, 1);
-  assert.equal(P.slotsText(g[0].slots), 'Mo 1-2, Do 3');
-});
 
 test('Raster: Freitag abweichend', () => {
   const r = P.standardRaster();
   assert.equal(r.length, 9);
   assert.equal(P.rasterFuer(r, 5)[6].beginn, '13:15');
   assert.equal(P.rasterFuer(r, 4)[6].beginn, '14:05');
-  const ev = I.parseIcs('BEGIN:VEVENT\nDTSTART:20270205T131500\nDTEND:20270205T140000\nSUMMARY:Bi\nEND:VEVENT');
-  const g = I.gruppieren(ev, (tag) => P.rasterFuer(r, tag));
-  assert.equal(P.slotsText(g[0].slots), 'Fr 7');
 });
 
 test('Untis-XML', () => {

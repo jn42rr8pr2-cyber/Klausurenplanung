@@ -1,12 +1,12 @@
 // Klausurenplanung – Hauptprozess (Electron)
-const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const dns = require('dns').promises;
-const { isIP, isIPv4 } = require('net');
 
 let win;
-const autoFile = () => path.join(app.getPath('userData'), 'plan.json');
+const datei = (n) => path.join(app.getPath('userData'), n);
+const klarDatei = () => datei('plan.json');   // alt, unverschlüsselt
+const encDatei = () => datei('plan.enc');     // verschlüsselt (Windows: DPAPI, macOS: Schlüsselbund)
 
 function createWindow() {
   win = new BrowserWindow({
@@ -42,8 +42,25 @@ const handle = (name, fn) => ipcMain.handle(name, async (e, ...args) => {
 });
 
 // ---------- Automatisch speichern ----------
-handle('auto-load', async () => (fs.existsSync(autoFile()) ? JSON.parse(fs.readFileSync(autoFile(), 'utf8')) : null));
-handle('auto-save', async (plan) => { fs.writeFileSync(autoFile(), JSON.stringify(plan)); return true; });
+function autoLaden() {
+  if (fs.existsSync(encDatei()) && safeStorage.isEncryptionAvailable()) {
+    return JSON.parse(safeStorage.decryptString(fs.readFileSync(encDatei())));
+  }
+  return fs.existsSync(klarDatei()) ? JSON.parse(fs.readFileSync(klarDatei(), 'utf8')) : null;
+}
+function autoSpeichern(plan) {
+  const json = JSON.stringify(plan);
+  if (safeStorage.isEncryptionAvailable()) {
+    fs.writeFileSync(encDatei(), safeStorage.encryptString(json));
+    // alte Klartext-Datei entfernen (Umstellung ab v0.10.0)
+    if (fs.existsSync(klarDatei())) fs.rmSync(klarDatei(), { force: true });
+  } else {
+    fs.writeFileSync(klarDatei(), json);
+  }
+  return true;
+}
+handle('auto-load', async () => autoLaden());
+handle('auto-save', async (plan) => autoSpeichern(plan));
 
 // ---------- Dateien ----------
 async function saveDialog(title, defaultName, ext, label) {
@@ -87,45 +104,6 @@ handle('plan-save', async (plan, name) => {
   if (!file) return null;
   fs.writeFileSync(file, JSON.stringify(plan, null, 1));
   return file;
-});
-
-// ---------- iCal-Abo laden ----------
-// Nur http(s), nicht an den eigenen Rechner (localhost, 127.x, ::1, 169.254.x). Das Schulnetz (10.x, 192.168.x …)
-// bleibt erlaubt, weil Schulserver dort liegen können. Jede Weiterleitung wird erneut geprüft.
-function eigenerRechner(ip) {
-  if (ip.toLowerCase().startsWith('::ffff:')) ip = ip.slice(7);
-  if (isIPv4(ip)) { const [a, b] = ip.split('.').map(Number); return a === 127 || a === 0 || (a === 169 && b === 254); }
-  const x = ip.toLowerCase();
-  return x === '::1' || x === '::' || /^fe[89ab]/.test(x);
-}
-async function pruefeZiel(u) {
-  const url = new URL(u);
-  if (!/^https?:$/.test(url.protocol)) throw new Error('Bitte einen Link beginnend mit https:// oder webcal:// angeben.');
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  const adressen = isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address);
-  if (/^localhost$/i.test(host) || adressen.some(eigenerRechner)) throw new Error('Dieser Kalender-Link ist nicht erlaubt.');
-}
-// Eigene Sitzung für den Kalender-Abruf: jede Anfrage (auch nach Weiterleitungen) wird geprüft
-let icalSitzung;
-function icalSession() {
-  if (!icalSitzung) {
-    icalSitzung = session.fromPartition('ical');
-    icalSitzung.webRequest.onBeforeRequest((d, cb) => { pruefeZiel(d.url).then(() => cb({}), () => cb({ cancel: true })); });
-  }
-  return icalSitzung;
-}
-handle('ical-fetch', async (url) => {
-  url = String(url || '').trim().replace(/^webcals?:\/\//i, 'https://');
-  if (!/^https?:\/\//i.test(url)) throw new Error('Bitte einen Link beginnend mit https:// oder webcal:// angeben.');
-  await pruefeZiel(url); // für eine verständliche Fehlermeldung
-  let res;
-  try { res = await icalSession().fetch(url, { signal: AbortSignal.timeout(20000) }); }
-  catch (e) { throw new Error(/BLOCKED_BY_CLIENT/.test(e.message) ? 'Dieser Kalender-Link ist nicht erlaubt (Weiterleitung).' : 'Abruf fehlgeschlagen: ' + e.message); }
-  if (!res.ok) throw new Error(`Abruf fehlgeschlagen (HTTP ${res.status}).`);
-  if (Number(res.headers.get('content-length')) > 20e6) throw new Error('Die Kalenderdatei ist zu groß.');
-  const text = await res.text();
-  if (!/BEGIN:VCALENDAR/.test(text)) throw new Error('Unter dem Link liegt kein iCal-Kalender.');
-  return text;
 });
 
 // ---------- PDF ----------
