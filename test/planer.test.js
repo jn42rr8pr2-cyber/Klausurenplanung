@@ -198,3 +198,19 @@ test('Gleiche Fächer schreiben am gleichen Tag', () => {
   P.vorschlag(plan, { alleNeu: true });
   assert.notEqual(tag('MA1', 1), tag('MA2', 1));
 });
+
+test('Schülerlisten ohne Überschneidung -> kein Konflikt (auch verschiedene Fächer)', () => {
+  const plan = P.neuerPlan();
+  plan.halbjahr = { von: '2027-02-01', bis: '2027-03-30' };
+  plan.regeln.fachGleicherTag = false;
+  plan.jahrgaenge = [{ id: 'j', name: '11', profile: [{ id: 'a', name: 'BI' }] }];
+  plan.faecher = [{ id: 'ma', name: 'Ma' }, { id: 'ph', name: 'Ph' }];
+  plan.kurse = [{ id: 'k1', name: '11 MA1', jahrgangId: 'j', fachId: 'ma', profile: ['a'], schueler: ['A, B', 'C, D'], stundenplan: [], anzahl: 1 },
+    { id: 'k2', name: '11 ph', jahrgangId: 'j', fachId: 'ph', profile: ['a'], schueler: ['E, F'], stundenplan: [], anzahl: 1 }];
+  P.klausurenAbgleichen(plan);
+  plan.klausuren.forEach((k) => (k.datum = '2027-02-09'));
+  assert.deepEqual(P.pruefen(plan).filter((k) => k.schwer), []);
+  plan.kurse[1].schueler.push('c, d');
+  const k = P.pruefen(plan).filter((x) => x.art === 'tag');
+  assert.equal(k.length, 1); assert.match(k[0].text, /c, d/i);
+});

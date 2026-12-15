@@ -162,7 +162,11 @@
       if (cache.has(key)) return cache.get(key);
       const a = kursMap.get(idA), b = kursMap.get(idB);
       let r;
-      if (fachBlock(plan, a, b)) r = !!(a.schueler?.length && b.schueler?.length) && [...tn.get(idA)].some((x) => tn.get(idB).has(x));
+      const beideListen = !!(a.schueler?.length && b.schueler?.length);
+      if (beideListen) { // beide Schülerlisten bekannt: nur echte gemeinsame Schüler zählen
+        const sb = new Set(b.schueler.map((n) => n.toLowerCase()));
+        r = a.schueler.some((n) => sb.has(n.toLowerCase()));
+      } else if (fachBlock(plan, a, b)) r = false;
       else r = ueberschneidung(tn.get(idA), tn.get(idB));
       cache.set(key, r); return r;
     };
@@ -224,7 +228,11 @@
             const ids = [kl, ...mit].map((x) => x.id).sort();
             const sig = ids.join(',');
             if (gemeldet.has(sig)) continue; gemeldet.add(sig);
-            add(art, ids, `${label(key)}: ${[kl, ...mit].map(name).join(', ')} – gemeinsame Schüler (max. ${max}).`);
+            const ka = kursMap.get(kl.kursId), gem = new Set();
+            for (const o of mit) { const ko = kursMap.get(o.kursId);
+              if (ka.schueler?.length && ko.schueler?.length) { const la = new Set(ka.schueler.map((n) => n.toLowerCase())); ko.schueler.filter((n) => la.has(n.toLowerCase())).forEach((n) => gem.add(n)); } }
+            const wer = gem.size ? `gemeinsame Schüler: ${[...gem].slice(0, 3).join('; ')}${gem.size > 3 ? ` u. a. (${gem.size})` : ''}` : 'Überschneidung über Profile/Jahrgang (keine Schülerlisten)';
+            add(art, ids, `${label(key)}: ${[kl, ...mit].map(name).join(', ')} – ${wer} (max. ${max}).`);
           }
         }
       }
