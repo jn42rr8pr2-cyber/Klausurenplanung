@@ -142,3 +142,17 @@ test('Excel-Kurslisten (ein Blatt je Kurs)', () => {
   assert.deepEqual([r[2].jahrgang, r[2].namen], ['7', ['Test, Tom']]);
   assert.equal(C.kursSchluessel('12 MA1 (eA)'), C.kursSchluessel('12 Ma1'));
 });
+
+test('Untis GPU001', () => {
+  const t = '52,"12 BI","Ra","BI","ntw2",2,5,,\n52,"12 BI","Ra","BI","ntw2",2,6,,\n52,"12 BI","Ra","BI","ntw9",5,1,,\n' +
+    '84,"12 GEO","Pf","GEO","203",5,1,,\n84,"12 GEO","Gi","hos","203",5,1,,\n118,"12 WP","Jo","WP","202",4,5,,\n118,"12 KU","Jo","WP","202",4,5,,\n' +
+    '1,"7b","Ma","ma","148",1,1,,\n9,"Ref0","Xx","ma","1",1,1,,\n';
+  const g = C.parseGpu001(t);
+  assert.equal(g.length, 5);
+  const bi = g.find((x) => x.fach === 'BI');
+  assert.equal(P.slotsText(bi.slots), 'Di 5-6, Fr 1');
+  const wp = g.find((x) => x.fach === 'WP');
+  assert.deepEqual(wp.klassen, ['12 WP', '12 KU']);
+  assert.equal(wp.slots.length, 1);
+  assert.equal(g[0].jahrgang, '7');
+});

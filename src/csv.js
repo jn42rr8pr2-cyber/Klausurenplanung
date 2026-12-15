@@ -156,6 +156,33 @@
   // Kursnamen vergleichbar machen: Groß/klein, Leerzeichen und Zusätze in Klammern ignorieren
   const kursSchluessel = (s) => String(s || '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s_\-.]+/g, '');
 
-  const api = { schuelerName, kurseAusBlaettern, kursSchluessel, parseUntisUnterricht, decode, parseRows, parseDate, parseFerien, parseKurse };
+  // Untis-Stundenplan GPU001.TXT: Unr, Klasse, Lehrer, Fach, Raum, Tag (1=Mo), Stunde, …
+  // Ergebnis: Gruppen je Jahrgang + Fach + Lehrkraft mit Wochenstunden [{tag, stunde}]
+  function parseGpu001(input) {
+    const rows = parseRows(input);
+    const map = new Map();
+    for (const r of rows) {
+      const [unr, klasse = '', lehrer = '', fach = '', raum = '', tagS, stS] = r;
+      const tag = parseInt(tagS, 10), stunde = parseInt(stS, 10);
+      if (!fach || !(tag >= 1 && tag <= 5) || !(stunde >= 1)) continue;
+      const jahrgang = (klasse.match(/^\s*(\d{1,2})/) || [])[1] || '';
+      if (!jahrgang) continue; // z. B. Referendare, Sonderpläne
+      const key = `${jahrgang}|${fach.toLowerCase()}|${lehrer.toLowerCase()}`;
+      const g = map.get(key) || { jahrgang, fach, lehrer, klassen: [], unr: [], slots: [] };
+      if (klasse && !g.klassen.includes(klasse)) g.klassen.push(klasse);
+      if (unr && !g.unr.includes(unr)) g.unr.push(unr);
+      if (!g.slots.some((x) => x.tag === tag && x.stunde === stunde)) g.slots.push({ tag, stunde });
+      map.set(key, g);
+    }
+    return [...map.values()].map((g) => ({
+      ...g,
+      slots: g.slots.sort((a, b) => a.tag - b.tag || a.stunde - b.stunde),
+      titel: `${g.fach} · ${g.lehrer || '–'} · Jg. ${g.jahrgang}`,
+      info: g.klassen.join(', '),
+      anzahl: g.slots.length
+    })).sort((a, b) => (+a.jahrgang - +b.jahrgang) || a.fach.localeCompare(b.fach, 'de') || a.lehrer.localeCompare(b.lehrer, 'de'));
+  }
+
+  const api = { parseGpu001, schuelerName, kurseAusBlaettern, kursSchluessel, parseUntisUnterricht, decode, parseRows, parseDate, parseFerien, parseKurse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.KpCsv = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -481,7 +481,7 @@ function renderStundenplan() {
   $('btnIcalUebernehmen').hidden = !g.length;
   const kOpt = (sel) => `<option value="">– nicht übernehmen –</option>` + plan.jahrgaenge.map((j) =>
     `<optgroup label="Jahrgang ${esc(j.name)}">${plan.kurse.filter((k) => k.jahrgangId === j.id).map((k) => `<option value="${k.id}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
-  $('icalTab').innerHTML = g.length ? `<tr><th>Titel im Kalender</th><th>Termine</th><th>Stunden</th><th>Kurs</th></tr>` + g.map((x, i) =>
+  $('icalTab').innerHTML = g.length ? `<tr><th>Unterricht</th><th>Anzahl</th><th>Stunden</th><th>Kurs</th></tr>` + g.map((x, i) =>
     `<tr data-i="${i}"><td>${esc(x.titel)}<br><small class="muted">${esc(x.info || '')}</small></td><td>${x.anzahl}</td><td>${esc(P.slotsText(x.slots))}</td><td><select>${kOpt(x.kursId)}</select></td></tr>`).join('') : '';
 }
 $('rasterTab').addEventListener('change', (e) => {
@@ -509,12 +509,34 @@ $('btnXmlDatei').onclick = async () => {
   gruppenZuordnen(g);
   toast(`${g.length} verschiedene Unterrichte gefunden. Bitte Kurse zuordnen und übernehmen.`);
 };
+// Kurs zu einer GPU001-Gruppe (Jahrgang + Fach + Lehrkraft)
+function gpuKurs(g) {
+  const fl = g.fach.toLowerCase(), ll = (g.lehrer || '').toLowerCase();
+  const kand = plan.kurse.filter((k) => byId(plan.jahrgaenge, k.jahrgangId)?.name === g.jahrgang).filter((k) => {
+    const f = fach(k.fachId);
+    const fachOk = (f && ((f.kuerzel || '').toLowerCase() === fl || f.name.toLowerCase() === fl)) ||
+      k.name.toLowerCase().split(/[\s\d_]+/).includes(fl);
+    return fachOk;
+  });
+  const mitLehrer = kand.filter((k) => (k.lehrer || '').toLowerCase().split(/[,;\s]+/).includes(ll));
+  return mitLehrer[0] || (kand.length === 1 && !kand[0].lehrer ? kand[0] : null);
+}
+$('btnGpuDatei').onclick = async () => {
+  const f = await call('open-file', 'Untis-Stundenplan (GPU001.TXT) öffnen', ['txt', 'csv'], 'Untis GPU'); if (!f) return;
+  const g = C.parseGpu001(f.bytes);
+  if (!g.length) { toast('Keine Unterrichte mit Tag/Stunde gefunden.'); return; }
+  gruppenZuordnen(g);
+  const n = g.filter((x) => x.kursId).length;
+  toast(`${g.length} Unterrichte gefunden, ${n} automatisch einem Kurs zugeordnet. Bitte prüfen und „Zuordnungen übernehmen“.`);
+};
 function gruppenZuordnen(gruppen) {
   for (const g of gruppen) {
     const t = g.titel.toLowerCase();
-    const k = plan.kurse.find((x) => x.icalTitel && x.icalTitel.toLowerCase() === t) || plan.kurse.find((x) => x.name.toLowerCase() === t);
+    const k = plan.kurse.find((x) => x.icalTitel && x.icalTitel.toLowerCase() === t) || plan.kurse.find((x) => x.name.toLowerCase() === t) ||
+      (g.fach ? gpuKurs(g) : null);
     g.kursId = k?.id || '';
   }
+  gruppen.sort((a, b) => (b.kursId ? 1 : 0) - (a.kursId ? 1 : 0));
   plan.ical.gruppen = gruppen; changed();
 }
 $('btnIcalLaden').onclick = async () => {
