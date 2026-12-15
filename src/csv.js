@@ -177,7 +177,8 @@
       const oberstufe = /^\s*\d{1,2}\s+\S/.test(klasse);
       const kurs = oberstufe ? `${jahrgang} ${fach}` : `${fach} ${klasse}`;
       const key = kurs.toLowerCase();
-      const g = map.get(key) || { kurs, jahrgang, fach, lehrer: '', lehrerListe: [], klassen: [], unr: [], slots: [] };
+      const g = map.get(key) || { kurs, jahrgang, fach, lehrer: '', lehrerListe: [], klassen: [], unr: [], slots: [], raeume: {} };
+      if (raum) g.raeume[raum] = (g.raeume[raum] || 0) + 1;
       if (lehrer && !g.lehrerListe.includes(lehrer)) g.lehrerListe.push(lehrer);
       g.lehrer = g.lehrerListe.join(', ');
       if (klasse && !g.klassen.includes(klasse)) g.klassen.push(klasse);
@@ -188,6 +189,7 @@
     return [...map.values()].map((g) => ({
       ...g,
       slots: g.slots.sort((a, b) => a.tag - b.tag || a.stunde - b.stunde),
+      raum: Object.entries(g.raeume).sort((a, b) => b[1] - a[1])[0]?.[0] || '',
       titel: g.kurs,
       info: [g.lehrer, g.klassen.join(', ')].filter(Boolean).join(' · '),
       anzahl: g.slots.length

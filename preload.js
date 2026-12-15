@@ -9,6 +9,7 @@ const ERLAUBT = new Set([
   'plan-save',
   'ical-fetch',
   'export-pdf',
+  'export-text',
   'show-file'
 ]);
 

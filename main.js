@@ -74,6 +74,14 @@ handle('excel-open', async () => {
   };
 });
 
+// Textdatei speichern (Untis erwartet Windows-Zeichensatz)
+handle('export-text', async (text, defaultName) => {
+  const file = await saveDialog('Für Untis exportieren', String(defaultName || 'GPU017.TXT'), 'TXT', 'Untis-Datei');
+  if (!file) return null;
+  fs.writeFileSync(file, Buffer.from(String(text), 'latin1'));
+  return file;
+});
+
 handle('plan-save', async (plan, name) => {
   const file = await saveDialog('Planung speichern', `${name || 'Klausurenplanung'}.klausurplan.json`, 'json', 'Klausurplanung');
   if (!file) return null;

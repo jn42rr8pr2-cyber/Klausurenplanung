@@ -123,6 +123,14 @@ function vorschlag(alleNeu) {
 }
 $('btnVorschlagOffen').onclick = () => vorschlag(false);
 $('btnVorschlagNeu').onclick = () => vorschlag(true);
+$('btnGpu017').onclick = async () => {
+  const r = window.KpUntisExport.gpu017(plan, ui.jg);
+  if (!r.anzahl) { toast('Keine Klausuren mit Termin' + (ui.jg ? ' in diesem Jahrgang.' : '.')); return; }
+  const ohneUnr = plan.kurse.filter((k) => (!ui.jg || k.jahrgangId === ui.jg) && !(k.untisUnr || []).length &&
+    plan.klausuren.some((x) => x.kursId === k.id && x.datum)).length;
+  const f = await call('export-text', r.text, 'GPU017.TXT');
+  if (f) toast(`${r.anzahl} Klausuren exportiert: ${f}` + (ohneUnr ? ` · Hinweis: ${ohneUnr} Kurse ohne Untis-Unterrichtsnummer (GPU001 importieren).` : ''));
+};
 $('btnLoesen').onclick = () => {
   plan.klausuren.forEach((kl) => { const k = byId(plan.kurse, kl.kursId); if (k && (!ui.jg || k.jahrgangId === ui.jg)) kl.fixiert = false; });
   changed();
@@ -180,11 +188,15 @@ function klausurDialog(kl) {
     <label>Beginn <select name="stunde">${stdOpt}</select></label>
     <label>Dauer (Schulstunden) <select name="dauer">${[2, 3, 4, 5, 6].map((d) => `<option ${d === P.dauerVon(plan, kl) ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
     <label>Lage <select name="lage"><option value="">wie Kurs (${esc(P.lageVon(plan, { kursId: k.id }))})</option>${LAGEN.map(([v, t]) => `<option value="${v}" ${kl.lage === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label>Aufsicht <input name="aufsicht" value="${esc(kl.aufsicht || '')}" placeholder="${esc(k.lehrer || 'Kürzel')}"></label>
+    <label>Raum <input name="raum" value="${esc(kl.raum || '')}" placeholder="${esc(k.raum || 'Raum')}"></label>
+    <label>Hinweis (für Untis) <input name="text" value="${esc(kl.text || '')}" placeholder="z. B. Hilfsmittel: GTR"></label>
     <label class="check"><input type="checkbox" name="fixiert" ${kl.fixiert ? 'checked' : ''}> fixiert (bleibt bei „Neu verteilen“)</label>`,
   (f) => {
     const d = f.datum.value || null;
     kl.dauer = +f.dauer.value === (k.dauer || 2) ? null : +f.dauer.value;
     kl.lage = f.lage.value;
+    kl.aufsicht = f.aufsicht.value.trim(); kl.raum = f.raum.value.trim(); kl.text = f.text.value.trim();
     kl.datum = d; kl.stunde = d ? +f.stunde.value : null;
     kl.fixiert = f.fixiert.checked && !!d;
     changed();
@@ -565,7 +577,13 @@ $('btnIcalUebernehmen').onclick = () => {
   const neu = new Map();
   for (const g of plan.ical.gruppen) if (g.kursId) {
     const k = byId(plan.kurse, g.kursId); if (!k) continue;
+    if (!neu.has(k.id) && g.fach) { k.untisName = g.kurs; k.untisUnr = []; }
     neu.set(k.id, [...(neu.get(k.id) || []), ...g.slots]); k.icalTitel = g.titel;
+    if (g.fach) { // aus GPU001
+      (g.unr || []).forEach((u) => !k.untisUnr.includes(u) && k.untisUnr.push(u));
+      if (g.raum && !k.raum) k.raum = g.raum;
+      if (g.lehrer && !k.lehrer) k.lehrer = g.lehrer;
+    }
   }
   for (const [id, slots] of neu) byId(plan.kurse, id).stundenplan = P.dedupSlots(slots);
   changed(); toast(`Stunden für ${neu.size} Kurse übernommen.`);

@@ -160,3 +160,19 @@ test('Kursnamen vergleichen', () => {
   assert.notEqual(C.kursSchluessel('12 MA1:eA', true), C.kursSchluessel('12 MA1:gA', true));
   assert.equal(C.kursSchluessel('12 MA1:eA'), C.kursSchluessel('12 Ma1'));
 });
+
+test('GPU017-Export', () => {
+  const E = require('../src/untisexport');
+  const plan = P.neuerPlan();
+  plan.kurse = [{ id: 'a', name: '11 MA1', untisName: '11 MA1', untisUnr: ['308'], lehrer: 'Bt', raum: '205', jahrgangId: 'j', dauer: 2 },
+    { id: 'b', name: '12 MA1 (eA)', untisName: '12 MA1:eA', untisUnr: ['211', '212'], lehrer: 'Bt, Ru', raum: '', jahrgangId: 'k', dauer: 3 }];
+  plan.klausuren = [
+    { id: 1, kursId: 'b', nr: 1, datum: '2026-12-15', stunde: 4, dauer: null, text: 'GTR "erlaubt"', raum: '202' },
+    { id: 2, kursId: 'a', nr: 2, datum: '2026-12-14', stunde: 3, dauer: null },
+    { id: 3, kursId: 'a', nr: 1, datum: null }];
+  const r = E.gpu017(plan);
+  assert.equal(r.anzahl, 2);
+  assert.equal(r.text, '"11 MA1 K2";1;"";20261214;3;4;"11 MA1";"308";"";"Bt";"205"\r\n' +
+    '"12 MA1:eA K1";2;"GTR ""erlaubt""";20261215;4;6;"12 MA1:eA";"211~212";"";"Bt~Ru";"202"\r\n');
+  assert.equal(E.gpu017(plan, 'k').anzahl, 1);
+});
