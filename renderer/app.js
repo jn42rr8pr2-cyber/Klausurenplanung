@@ -134,6 +134,28 @@ $('btnGpu017').onclick = async () => {
   const f = await call('export-text', r.text, 'GPU017.TXT');
   if (f) toast(`${r.anzahl} Klausuren exportiert: ${f}` + (ohneUnr ? ` · Hinweis: ${ohneUnr} Kurse ohne Untis-Unterrichtsnummer (GPU001.TXT importieren).` : ''));
 };
+$('btnAllClear').onclick = () => {
+  const n = plan.kurse.length, kl = plan.klausuren.filter((x) => x.datum).length;
+  const f = $('dlgForm');
+  f.innerHTML = `<h2>⚠ Alles löschen?</h2>
+    <p>Die gesamte Planung wird gelöscht: <b>${n} Kurse</b>, <b>${kl} geplante Klausuren</b>, alle Jahrgänge, Profile, Fächer, Sperrtermine und Einstellungen.</p>
+    <p class="warnbox">Nicht gesicherte Daten sind danach <b>unwiderruflich verloren</b>. Sichere die Planung vorher mit „Erst sichern …“.</p>
+    <div class="dlgbtn"><button value="cancel">Abbrechen</button><button value="sichern">Erst sichern …</button><button value="loeschen" class="danger">Ohne Sichern löschen</button></div>`;
+  $('dlg').returnValue = '';
+  $('dlg').onclose = async () => {
+    const v = $('dlg').returnValue;
+    if (v === 'sichern') {
+      const file = await call('plan-save', plan, (plan.halbjahr.name || 'Klausurenplanung').replace(/[\\/:*?"<>|]/g, '-'));
+      if (!file) { toast('Nicht gesichert – nichts gelöscht.'); return; }
+      allesLoeschen(); toast('Gesichert unter ' + file + ' und alles gelöscht.');
+    } else if (v === 'loeschen') { allesLoeschen(); toast('Planung komplett gelöscht.'); }
+  };
+  $('dlg').showModal();
+};
+function allesLoeschen() {
+  plan = P.neuerPlan(); plan.faecherV = 1; ui.jg = ''; ui.tab = 'regeln';
+  changed();
+}
 $('btnPdf2').onclick = () => $('btnPdf').click();
 $('btnSpeichern2').onclick = () => $('btnSpeichern').click();
 $('btnLoesen').onclick = () => {
