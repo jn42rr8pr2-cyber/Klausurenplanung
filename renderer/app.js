@@ -17,10 +17,40 @@ function toast(msg) {
 }
 const call = async (...a) => { try { return await window.api.call(...a); } catch (e) { toast('Fehler: ' + e.message); return null; } };
 
-let saveTimer, autoAus = false;
+// ---------- Rückgängig / Wiederholen ----------
+// Jede Änderung läuft über changed(): dort wird der vorherige Stand (als JSON) gemerkt.
+const MAX_SCHRITTE = 50;
+let stand = null, zurueck = [], vor = [];
+function schrittMerken() {
+  const neu = JSON.stringify(plan);
+  if (stand !== null && neu !== stand) { zurueck.push(stand); if (zurueck.length > MAX_SCHRITTE) zurueck.shift(); vor = []; }
+  stand = neu; verlaufKnoepfe();
+}
+function verlaufKnoepfe() { $('btnUndo').disabled = !zurueck.length; $('btnRedo').disabled = !vor.length; }
+function verlaufLeeren() { stand = JSON.stringify(plan); zurueck = []; vor = []; verlaufKnoepfe(); }
+function schritt(von, nach) {
+  if (!von.length || $('dlg').open) return;
+  nach.push(JSON.stringify(plan));
+  stand = von.pop(); plan = JSON.parse(stand);
+  verlaufKnoepfe(); autoSpeichern(); render();
+}
+$('btnUndo').onclick = () => schritt(zurueck, vor);
+$('btnRedo').onclick = () => schritt(vor, zurueck);
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target.closest?.('textarea, input:not([type=checkbox]):not([type=color])')) return; // im Textfeld gilt dessen eigenes Rückgängig
+  const t = e.key.toLowerCase();
+  if (t === 'z' || t === 'y') { e.preventDefault(); if (t === 'y' || e.shiftKey) schritt(vor, zurueck); else schritt(zurueck, vor); }
+});
+
+let saveTimer, autoAus = false, entsperrbar = false;
+function autoSpeichern() {
+  if (!autoAus) { clearTimeout(saveTimer); saveTimer = setTimeout(() => call('auto-save', plan), 400); }
+}
 function changed(rerender = true) {
   P.klausurenAbgleichen(plan);
-  if (!autoAus) { clearTimeout(saveTimer); saveTimer = setTimeout(() => call('auto-save', plan), 400); }
+  schrittMerken();
+  autoSpeichern();
   if (rerender) { clearTimeout(changed.r); changed.r = setTimeout(render, 0); }
 }
 
@@ -121,7 +151,7 @@ function vorschlag(alleNeu) {
   temp.forEach((kl) => (kl.fixiert = false));
   changed();
   const n = P.pruefen(plan).filter((k) => k.schwer).length;
-  toast(`Vorschlag erstellt. ${r.unplatziert ? r.unplatziert + ' Klausur(en) ohne möglichen Tag. ' : ''}${n ? n + ' Konflikt(e) bitte prüfen.' : 'Keine Konflikte.'}`);
+  toast(`Vorschlag erstellt. ${r.unplatziert ? r.unplatziert + ' Klausur(en) ohne möglichen Tag. ' : ''}${n ? n + ' Konflikt(e) bitte prüfen.' : 'Keine Konflikte.'} Rückgängig mit Strg+Z.`);
 }
 $('btnVorschlagOffen').onclick = () => vorschlag(false);
 $('btnVorschlagNeu').onclick = () => vorschlag(true);
@@ -138,7 +168,7 @@ $('btnAllClear').onclick = () => {
   const n = plan.kurse.length, kl = plan.klausuren.filter((x) => x.datum).length;
   const f = $('dlgForm');
   f.innerHTML = `<h2>⚠ Alles löschen?</h2>
-    <p>Die gesamte Planung wird gelöscht: <b>${n} Kurse</b>, <b>${kl} geplante Klausuren</b>, alle Jahrgänge, Profile, Fächer, Sperrtermine und Einstellungen.</p>
+    <p>Die gesamte Planung wird gelöscht: <b>${n} Kurse</b>, <b>${kl} geplante Klausuren</b>, alle Jahrgänge, Profile, Fächer, Sperrtermine, Einstellungen und die automatischen Sicherungsstände.</p>
     <p class="warnbox">Nicht gesicherte Daten sind danach <b>unwiderruflich verloren</b>. Sichere die Planung vorher mit „Erst sichern …“.</p>
     <div class="dlgbtn"><button value="cancel">Abbrechen</button><button value="sichern">Erst sichern …</button><button value="loeschen" class="danger">Ohne Sichern löschen</button></div>`;
   $('dlg').returnValue = '';
@@ -147,14 +177,19 @@ $('btnAllClear').onclick = () => {
     if (v === 'sichern') {
       const file = await call('plan-save', plan, (plan.halbjahr.name || 'Klausurenplanung').replace(/[\\/:*?"<>|]/g, '-'));
       if (!file) { toast('Nicht gesichert – nichts gelöscht.'); return; }
-      allesLoeschen(); toast('Gesichert unter ' + file + ' und alles gelöscht.');
-    } else if (v === 'loeschen') { allesLoeschen(); toast('Planung komplett gelöscht.'); }
+      if (await allesLoeschen()) toast('Gesichert unter ' + file + ' und alles gelöscht.');
+    } else if (v === 'loeschen') { if (await allesLoeschen()) toast('Planung komplett gelöscht.'); }
   };
   $('dlg').showModal();
 };
-function allesLoeschen() {
+async function allesLoeschen() {
+  clearTimeout(saveTimer);
+  const aktiv = await call('auto-loeschen');
+  if (aktiv === null) return false; // Fehler wurde schon gemeldet
+  if (aktiv) autoAn();
   plan = P.neuerPlan(); plan.faecherV = 1; ui.jg = ''; ui.tab = 'regeln';
-  changed();
+  verlaufLeeren(); changed();       // gelöschte Daten nicht über „Rückgängig“ zurückholen
+  return true;
 }
 $('btnPdf2').onclick = () => $('btnPdf').click();
 $('btnSpeichern2').onclick = () => $('btnSpeichern').click();
@@ -177,7 +212,8 @@ document.addEventListener('drop', (e) => {
   e.preventDefault(); t.classList.remove('over');
   const kl = byId(plan.klausuren, e.dataTransfer.getData('text/plain')); if (!kl) return;
   const gruppe = e.altKey ? [kl] : fachGruppe(kl);
-  gruppe.forEach((x) => setzeTermin(x, t.dataset.datum || null, false));
+  const ziel = t.dataset.datum || null, start = gruppe.length > 1 && ziel ? gruppenStart(kl, ziel) : null;
+  gruppe.forEach((x) => setzeTermin(x, ziel, start));
   changed();
   if (gruppe.length > 1) toast(`${gruppe.length} Klausuren der Fachgruppe verschoben (Alt gedrückt halten = nur diese eine).`);
 });
@@ -187,12 +223,16 @@ function fachGruppe(kl) {
   if (!g) return [kl];
   return plan.klausuren.filter((x) => x.nr === kl.nr && gr.get(x.kursId)?.key === g.key && x.datum === kl.datum);
 }
-function setzeTermin(kl, datum, neuZeichnen = true) {
-  const k = byId(plan.kurse, kl.kursId);
+// Erste gemeinsame Stunde der gekoppelten Kurse an diesem Tag
+function gruppenStart(kl, datum) {
+  const st = P.fachGruppen(plan).get(kl.kursId)?.slots.filter((x) => x.tag === P.wochentag(datum)).map((x) => x.stunde) || [];
+  return st.length ? Math.min(...st) : null;
+}
+function setzeTermin(kl, datum, start) {
+  const k = byId(plan.kurse, kl.kursId), d = P.dauerVon(plan, kl);
   kl.datum = datum;
-  kl.stunde = datum ? (P.startStunde(plan, k, datum) || kl.stunde || 1) : null;
+  kl.stunde = datum ? P.imRaster(plan, start || P.startStunde(plan, k, datum, d) || kl.stunde || 1, d) : null;
   kl.fixiert = !!datum;
-  if (neuZeichnen) changed();
 }
 $('kalender').addEventListener('click', klickChip);
 $('offen').addEventListener('click', klickChip);
@@ -209,7 +249,9 @@ function klickChip(e) {
 // ---------- Dialoge ----------
 function dialog(html, onOk, okText = 'Übernehmen') {
   const f = $('dlgForm');
-  f.innerHTML = html + `<div class="dlgbtn"><button value="cancel" formnovalidate>Abbrechen</button><button value="ok" class="primary">${okText}</button></div>`;
+  f.innerHTML = html + `<div class="dlgbtn"><button type="button" data-a="abbrechen">Abbrechen</button><button value="ok" class="primary">${okText}</button></div>`;
+  // kein Submit-Knopf: Enter löst den ersten Submit-Knopf aus, und das soll „Übernehmen“ sein
+  f.querySelector('[data-a=abbrechen]').onclick = () => $('dlg').close('cancel');
   $('dlg').returnValue = '';
   $('dlg').onclose = () => { if ($('dlg').returnValue === 'ok') onOk(f); };
   $('dlg').showModal();
@@ -217,7 +259,7 @@ function dialog(html, onOk, okText = 'Übernehmen') {
 
 function klausurDialog(kl) {
   const k = byId(plan.kurse, kl.kursId);
-  const stdOpt = P.rasterFuer(plan.raster, kl.datum ? P.wochentag(kl.datum) : 1).map((r) => `<option value="${r.nr}" ${r.nr === (kl.stunde || P.startStunde(plan, k, kl.datum || '2000-01-03') || 1) ? 'selected' : ''}>${r.nr}. Stunde (${r.beginn})</option>`).join('');
+  const stdOpt = P.rasterFuer(plan.raster, kl.datum ? P.wochentag(kl.datum) : 1).map((r) => `<option value="${r.nr}" ${r.nr === (kl.stunde || P.startStunde(plan, k, kl.datum || '2000-01-03', P.dauerVon(plan, kl)) || 1) ? 'selected' : ''}>${r.nr}. Stunde (${r.beginn})</option>`).join('');
   dialog(`<h2>${esc(k.name)} – ${kl.nr}. Klausur</h2>
     <p class="muted small">Jahrgang ${esc(jgName(k.jahrgangId))} · Unterricht: ${esc(P.slotsText(k.stundenplan) || 'nicht hinterlegt')}</p>
     <label>Datum <input type="date" name="datum" value="${kl.datum || ''}"></label>
@@ -276,7 +318,7 @@ $('kursTab').addEventListener('change', (e) => {
   const k = byId(plan.kurse, tr.dataset.id); const v = e.target.value;
   if (f === 'stundenplan') k.stundenplan = P.slotsAusText(v);
   else if (f === 'abstand') k.abstand = v === '' ? null : +v;
-  else if (['anzahl', 'dauer', 'wichtigkeit'].includes(f)) k[f] = +v;
+  else if (['anzahl', 'dauer', 'wichtigkeit'].includes(f)) { k[f] = +v; if (f === 'anzahl') k.anzahlVonHand = true; }
   else k[f] = v;
   changed(f === 'stundenplan' || f === 'fachId');
 });
@@ -450,7 +492,7 @@ $('fachTab').addEventListener('change', (e) => {
   const fa = byId(plan.faecher, tr.dataset.id);
   if (f === 'ohneKlausur') {
     fa.ohneKlausur = e.target.checked;
-    plan.kurse.forEach((k) => { if (k.fachId === fa.id) k.anzahl = fa.ohneKlausur ? 0 : (k.anzahl || 2); });
+    plan.kurse.forEach((k) => { if (k.fachId === fa.id) { k.anzahl = fa.ohneKlausur ? 0 : (k.anzahl || 2); k.anzahlVonHand = false; } });
     changed(); toast(fa.ohneKlausur ? `${fa.name}: Kurse bekommen keine Klausuren mehr.` : `${fa.name}: Kurse bekommen wieder Klausuren.`); return;
   }
   fa[f] = f === 'abstand' ? (e.target.value === '' ? null : +e.target.value) : e.target.value;
@@ -619,7 +661,7 @@ function gpuImport(bytes) {
         return p.id;
       });
       k.fachId = fachAusUntis(g.fach)?.id || k.fachId;
-      if (fach(k.fachId)?.ohneKlausur) k.anzahl = 0;
+      if (fach(k.fachId)?.ohneKlausur && !k.anzahlVonHand) k.anzahl = 0;
       k.stundenplan = P.dedupSlots(g.slots);
       k.untisName = g.kurs; k.untisUnr = [...g.unr];
       if (g.lehrer) k.lehrer = g.lehrer;
@@ -628,9 +670,9 @@ function gpuImport(bytes) {
     // früher importierte hos/UuA-Kurse entfernen
     plan.kurse = plan.kurse.filter((k) => !(k.untisName && istNicht(k.untisName.replace(/^\d{1,2}\s+/, '').split(' ')[0])));
     plan.jahrgaenge.sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99));
-    const v = vorgabeAnwenden();
+    const v = vorgabeAnwenden(true);
     changed();
-    toast(`${akt} Kurse aktualisiert, ${neu} neu angelegt (Stunden, Lehrkraft, Raum, Untis-Nummern). Klausurenanzahl nach Oberstufen-Vorgabe (${hjNr()}. Halbjahr) für ${v.gesetzt} Kurse gesetzt.`);
+    toast(`${akt} Kurse aktualisiert, ${neu} neu angelegt (Stunden, Lehrkraft, Raum, Untis-Nummern). Klausurenanzahl nach Oberstufen-Vorgabe (${hjNr()}. Halbjahr) für ${v.gesetzt} Kurse gesetzt.${v.behalten ? ` ${v.behalten} von Hand geänderte Anzahlen behalten.` : ''}`);
   }, 'Importieren');
 }
 // ---------- Oberstufen-Vorgabe (Anzahl Klausuren je Fach/Profil/eA-gA/Halbjahr) ----------
@@ -639,18 +681,20 @@ function hjNr() {
   const m = plan.halbjahr.von ? +plan.halbjahr.von.slice(5, 7) : new Date().getMonth() + 1;
   return m >= 2 && m <= 7 ? 2 : 1; // Feb–Juli = 2. Halbjahr
 }
-function vorgabeAnwenden() {
-  const V = window.KpVorgabe; const hj = hjNr(); let gesetzt = 0; const ohne = [];
+// handBehalten: von Hand eingetragene Anzahlen nicht überschreiben (beim Import)
+function vorgabeAnwenden(handBehalten = false) {
+  const V = window.KpVorgabe; const hj = hjNr(); let gesetzt = 0, behalten = 0; const ohne = [];
   for (const k of plan.kurse) {
     const jg = byId(plan.jahrgaenge, k.jahrgangId); const jn = parseInt(jg?.name, 10);
     if (![11, 12, 13].includes(jn)) continue;
+    if (handBehalten && k.anzahlVonHand) { behalten++; continue; }
     const f = fach(k.fachId);
     const z = V.zeile(k.untisName || k.name, f?.name, f?.kuerzel);
     if (!z) { ohne.push(k.name); continue; }
     const profile = (k.profile || []).map((p) => byId(jg.profile, p)?.name).filter(Boolean);
     const r = V.anzahl(jn, hj, z, profile, V.istEA(k.untisName || k.name));
     if (!r) { ohne.push(k.name); continue; }
-    k.anzahl = r.n; k.vierstuendig = r.vierstuendig; gesetzt++;
+    k.anzahl = r.n; k.vierstuendig = r.vierstuendig; k.anzahlVonHand = false; gesetzt++;
   }
   P.klausurenAbgleichen(plan);
   // eine eA-Arbeit vierstündig: die letzte Klausur des Kurses
@@ -658,7 +702,7 @@ function vorgabeAnwenden() {
     const last = plan.klausuren.filter((x) => x.kursId === k.id).sort((a, b) => b.nr - a.nr)[0];
     if (last && !last.dauer) last.dauer = 4;
   }
-  return { gesetzt, ohne };
+  return { gesetzt, behalten, ohne };
 }
 $('btnVorgabe').onclick = () => {
   const v = vorgabeAnwenden(); changed();
@@ -739,7 +783,28 @@ $('btnNeu').onclick = () => {
 };
 $('btnOeffnen').onclick = async () => {
   const f = await call('open-file', 'Planung öffnen', ['json'], 'Klausurplanung'); if (!f) return;
-  try { laden(JSON.parse(C.decode(f.bytes))); toast('Geöffnet: ' + f.name); } catch { toast('Datei konnte nicht gelesen werden.'); }
+  let obj = null;
+  try { obj = JSON.parse(C.decode(f.bytes)); } catch { /* unten gemeldet */ }
+  if (!P.istPlan(obj)) { toast(`„${f.name}“ ist keine Klausurplanung. Die aktuelle Planung bleibt unverändert.`); return; }
+  await ersetzen(obj);
+  toast(`Geöffnet: ${f.name} (Rückgängig mit Strg+Z)`);
+};
+// Planung durch eine geöffnete Datei bzw. einen Sicherungsstand ersetzen
+async function ersetzen(obj) {
+  if (autoAus && entsperrbar && await call('auto-entsperren')) autoAn();
+  laden(obj);
+}
+function autoAn() { autoAus = false; $('autoWarn').hidden = true; }
+$('btnStaende').onclick = async () => {
+  const liste = await call('staende'); if (!liste) return;
+  if (!liste.length) { toast('Noch keine Sicherungsstände vorhanden. Bei jedem Programmstart wird einer angelegt.'); return; }
+  const zeit = (id) => { const [, d, h, m] = id.match(/^plan-(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})/); return `${P.fmt(d)}, ${h}:${m} Uhr`; };
+  dialog(`<h2>Sicherungsstand wiederherstellen</h2><p class="muted small">Die aktuelle Planung wird ersetzt. Mit „Rückgängig“ kommst du zurück.</p>
+    ${liste.map((s, i) => `<label class="check"><input type="radio" name="stand" value="${esc(s.id)}" ${i ? '' : 'checked'}> ${zeit(s.id)} <span class="muted">${esc(s.halbjahr)} · ${s.kurse} Kurse, ${s.termine} Termine</span></label>`).join('')}`,
+  async (f) => {
+    const obj = await call('stand-lesen', f.querySelector('input[name=stand]:checked').value); if (!obj) return;
+    await ersetzen(obj); toast('Sicherungsstand wiederhergestellt.');
+  }, 'Wiederherstellen');
 };
 $('btnSpeichern').onclick = async () => {
   const f = await call('plan-save', plan, (plan.halbjahr.name || 'Klausurenplanung').replace(/[\\/:*?"<>|]/g, '-')); if (f) toast('Gespeichert: ' + f);
@@ -812,10 +877,19 @@ function pdfHtml(jgs, opt) {
 (async () => {
   const r = await call('auto-load');
   if (!r || r.fehler) {
-    autoAus = true;
-    const w = $('autoWarn'); w.textContent = '⚠ ' + (r ? r.fehler : 'Gesicherter Plan konnte nicht geladen werden. Automatisches Speichern ist ausgeschaltet.'); w.hidden = false;
+    autoAus = true; entsperrbar = !!r?.entsperrbar;
+    const w = $('autoWarn'); w.textContent = '⚠ ' + (r ? r.fehler : 'Gesicherter Plan konnte nicht geladen werden. Automatisches Speichern ist ausgeschaltet.');
+    if (entsperrbar) {
+      w.append(' Öffne eine gespeicherte Planung oder stelle unter „Import / Export“ einen Sicherungsstand wieder her. ');
+      const b = document.createElement('button'); b.id = 'btnNeuBeginnen'; b.textContent = 'Ohne alten Plan weiterarbeiten';
+      b.title = 'Die unlesbare Datei wird umbenannt, nicht gelöscht. Automatisches Speichern ist danach wieder an.';
+      b.onclick = async () => { if (await call('auto-entsperren')) { autoAn(); changed(); } };
+      w.append(b);
+    }
+    w.hidden = false;
   }
   if (r && r.plan) laden(r.plan); else { ui.tab = 'regeln'; render(); }
+  verlaufLeeren();
 })();
 
 // ================= DARK MODE =================

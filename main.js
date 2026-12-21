@@ -2,12 +2,9 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { speicher } = require('./src/speicher');
 
 let win;
-const datei = (n) => path.join(app.getPath('userData'), n);
-const klarDatei = () => datei('plan.json');   // alt, unverschlüsselt
-const encDatei = () => datei('plan.enc');     // verschlüsselt (Windows: DPAPI, macOS: Schlüsselbund)
-
 function createWindow() {
   win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 1000, minHeight: 650,
@@ -19,7 +16,12 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 app.setAboutPanelOptions({ copyright: 'Felix Bartels · erstellt mit Claude Opus 5.5' });
-app.whenReady().then(createWindow);
+// Nur ein Programmfenster: zwei Instanzen würden sich die automatische Sicherung gegenseitig überschreiben.
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.whenReady().then(createWindow);
+}
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 
@@ -42,37 +44,15 @@ const handle = (name, fn) => ipcMain.handle(name, async (e, ...args) => {
 });
 
 // ---------- Automatisch speichern ----------
-// Automatische Sicherung nur verschlüsselt. Kann eine vorhandene plan.enc nicht gelesen werden
-// (z. B. Schlüsselbund nach Update), wird nichts überschrieben: autoGesperrt bleibt gesetzt.
-let autoGesperrt = false;
-function autoLaden() {
-  const verfuegbar = safeStorage.isEncryptionAvailable();
-  if (fs.existsSync(encDatei())) {
-    try {
-      if (!verfuegbar) throw new Error('Verschlüsselung nicht verfügbar');
-      return { plan: JSON.parse(safeStorage.decryptString(fs.readFileSync(encDatei()))), verschluesselt: true };
-    } catch (e) {
-      autoGesperrt = true;
-      return { fehler: 'Der gesicherte Plan (plan.enc) kann nicht entschlüsselt werden. Er wird nicht überschrieben. '
-        + 'Automatisches Speichern ist ausgeschaltet. Bitte eine mit „Speichern …“ exportierte Datei laden.' };
-    }
-  }
-  if (!verfuegbar) {
-    autoGesperrt = true;
-    return { fehler: 'Verschlüsselung ist auf diesem Gerät nicht verfügbar. Automatisches Speichern ist ausgeschaltet. '
-      + 'Bitte mit „Speichern …“ sichern.' };
-  }
-  // alte Klartext-Datei (bis v0.9.x): laden, beim nächsten Speichern verschlüsselt ersetzen
-  return { plan: fs.existsSync(klarDatei()) ? JSON.parse(fs.readFileSync(klarDatei(), 'utf8')) : null, verschluesselt: true };
-}
-function autoSpeichern(plan) {
-  if (autoGesperrt || !safeStorage.isEncryptionAvailable()) return false;
-  fs.writeFileSync(encDatei(), safeStorage.encryptString(JSON.stringify(plan)));
-  if (fs.existsSync(klarDatei())) fs.rmSync(klarDatei(), { force: true });
-  return true;
-}
-handle('auto-load', async () => autoLaden());
-handle('auto-save', async (plan) => autoSpeichern(plan));
+// Nur verschlüsselt (Windows: DPAPI, macOS: Schlüsselbund), siehe src/speicher.js
+let ablage;
+const auto = () => (ablage ||= speicher(app.getPath('userData'), safeStorage));
+handle('auto-load', async () => auto().laden());
+handle('auto-save', async (plan) => auto().speichern(plan));
+handle('auto-entsperren', async () => auto().entsperren());
+handle('auto-loeschen', async () => auto().allesLoeschen());
+handle('staende', async () => auto().staendeListe());
+handle('stand-lesen', async (id) => auto().standLesen(id));
 
 // ---------- Dateien ----------
 const MAX_DATEI = 20e6;
