@@ -4,6 +4,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 const ERLAUBT = new Set([
   'auto-load',
   'auto-save',
+  'auto-entsperren',
+  'auto-loeschen',
+  'staende',
+  'stand-lesen',
   'open-file',
   'excel-open',
   'plan-save',

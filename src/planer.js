@@ -42,6 +42,24 @@
     };
   }
 
+  // Ist das eine gespeicherte Planung? (Schutz vor fremden oder beschädigten JSON-Dateien)
+  function istPlan(o) {
+    const objekt = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+    const liste = (x, ok) => Array.isArray(x) && x.every((e) => objekt(e) && ok(e));
+    const optional = (x, ok) => x === undefined || ok(x);
+    const text = (x) => typeof x === 'string';
+    const datum = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x);
+    return objekt(o) && objekt(o.halbjahr) &&
+      liste(o.jahrgaenge, (j) => text(j.id) && text(j.name) && liste(j.profile, (p) => text(p.id))) &&
+      liste(o.faecher, (f) => text(f.id) && text(f.name)) &&
+      liste(o.kurse, (k) => text(k.id) && text(k.name) && ['profile', 'schueler', 'stundenplan'].every((f) => Array.isArray(k[f]))) &&
+      liste(o.klausuren, (k) => text(k.id) && text(k.kursId) && (!k.datum || datum(k.datum))) &&
+      optional(o.sperren, (x) => liste(x, (s) => text(s.id) && text(s.von))) &&
+      optional(o.schueler, (x) => liste(x, (s) => text(s.name))) &&
+      optional(o.raster, (x) => liste(x, (r) => Number.isFinite(r.nr))) &&
+      optional(o.regeln, objekt) && optional(o.ical, objekt);
+  }
+
   // ---------- Stundenplan-Text "Mo 1-2, Do 3" ----------
   function slotsAusText(text) {
     const out = [];
@@ -117,39 +135,6 @@
     return out;
   }
 
-  // Teilnehmende eines Kurses (Schülernamen oder Platzhalter je Profil)
-  function teilnehmer(plan, kurs) {
-    const jg = byId(plan.jahrgaenge, kurs.jahrgangId);
-    const reg = plan.schueler.filter((s) => s.jahrgangId === kurs.jahrgangId);
-    const profile = (kurs.profile && kurs.profile.length) ? kurs.profile
-      : (jg && jg.profile.length ? jg.profile.map((p) => p.id) : ['_alle']);
-    const set = new Set();
-    if (kurs.schueler && kurs.schueler.length) {
-      kurs.schueler.forEach((n) => set.add('s:' + n.toLowerCase()));
-      if (!reg.length) profile.forEach((p) => set.add(`p:${kurs.jahrgangId}:${p}`));
-      return set;
-    }
-    const regP = reg.filter((s) => profile.includes(s.profil) || profile.includes('_alle'));
-    if (regP.length) regP.forEach((s) => set.add('s:' + s.name.toLowerCase()));
-    else profile.forEach((p) => set.add(`p:${kurs.jahrgangId}:${p}`));
-    // Platzhalter "_alle" trifft auf jedes Profil des Jahrgangs
-    return set;
-  }
-  function ueberschneidung(a, b) {
-    for (const x of a) {
-      if (b.has(x)) return true;
-      if (x.startsWith('p:') && x.endsWith(':_alle')) {
-        const pre = x.slice(0, -5);
-        for (const y of b) if (y.startsWith(pre)) return true;
-      }
-    }
-    for (const y of b) if (y.startsWith('p:') && y.endsWith(':_alle')) {
-      const pre = y.slice(0, -5);
-      for (const x of a) if (x.startsWith(pre)) return true;
-    }
-    return false;
-  }
-
   // Gleiche Fächer im selben Jahrgang schreiben zusammen; deren Schüler doppeln sich nicht
   // Kopplung: gleiche Fächer im selben Jahrgang, die parallel Unterricht haben (gemeinsame Stunden im Stundenplan).
   // Ergebnis: Map kursId -> { key, slots } (slots = gemeinsame Stunden der Gruppe)
@@ -187,42 +172,124 @@
     });
     return out;
   }
-  let gruppenCache = null;
-  const fachBlock = (plan, a, b) => { const ga = gruppenCache?.get(a.id); return !!ga && ga.key === gruppenCache.get(b.id)?.key; };
-  function konfliktFn(plan) {
-    gruppenCache = fachGruppen(plan);
-    const kursMap = new Map(plan.kurse.map((k) => [k.id, k]));
-    const tn = new Map(plan.kurse.map((k) => [k.id, teilnehmer(plan, k)]));
-    const cache = new Map();
-    return (idA, idB) => {
-      if (idA === idB) return true;
-      const key = idA < idB ? idA + '|' + idB : idB + '|' + idA;
-      if (cache.has(key)) return cache.get(key);
-      const a = kursMap.get(idA), b = kursMap.get(idB);
-      let r;
-      const beideListen = !!(a.schueler?.length && b.schueler?.length);
-      if (beideListen) { // beide Schülerlisten bekannt: nur echte gemeinsame Schüler zählen
-        const sb = new Set(b.schueler.map((n) => n.toLowerCase()));
-        r = a.schueler.some((n) => sb.has(n.toLowerCase()));
-      } else if (fachBlock(plan, a, b)) r = false;
-      else r = ueberschneidung(tn.get(idA), tn.get(idB));
-      cache.set(key, r); return r;
-    };
+
+  // ---------- Belastung je Schüler ----------
+  // Schülerliste eines Kurses (eigene Liste, sonst Verzeichnis über Profile) oder null, wenn unbekannt
+  function namenVon(plan, kurs) {
+    if (kurs.schueler?.length) return kurs.schueler;
+    const namen = plan.schueler.filter((s) => s.jahrgangId === kurs.jahrgangId && (!kurs.profile?.length || kurs.profile.includes(s.profil))).map((s) => s.name);
+    return namen.length ? namen : null;
   }
 
-  function startStunde(plan, kurs, iso) {
+  // Personen = echte Schüler aus den Listen; wo Listen fehlen, zusätzlich eine angenommene Person je Profil.
+  // Ergebnis: Map kursId -> Personen { name|null, einheit: Map kursId -> Schlüssel }.
+  // Kurse mit gleichem Schlüssel (gekoppelte Kurse ohne Liste) besucht eine Person nur alternativ.
+  function personenJeKurs(plan) {
+    const gruppen = fachGruppen(plan);
+    const einheit = (k) => gruppen.get(k.id)?.key || k.id;
+    const profileVon = (k) => {
+      if (k.profile?.length) return k.profile;
+      const alle = byId(plan.jahrgaenge, k.jahrgangId)?.profile || [];
+      return alle.length ? alle.map((p) => p.id) : ['_alle'];
+    };
+    const ohneListe = [], schueler = new Map();
+    for (const k of plan.kurse) {
+      const namen = namenVon(plan, k);
+      if (!namen) { ohneListe.push(k); continue; }
+      for (const n of new Set(namen.map((x) => x.toLowerCase()))) {
+        if (!schueler.has(n)) schueler.set(n, { name: namen.find((x) => x.toLowerCase() === n), kurse: [] });
+        schueler.get(n).kurse.push(k);
+      }
+    }
+    const personen = [];
+    for (const { name, kurse } of schueler.values()) {
+      const eigene = new Map(kurse.map((k) => [k.id, k.id]));
+      const belegt = new Set(kurse.map(einheit));
+      const varianten = [];
+      for (const jgId of new Set(kurse.map((k) => k.jahrgangId))) {
+        const offen = ohneListe.filter((k) => k.jahrgangId === jgId && !belegt.has(einheit(k)));
+        if (!offen.length) continue;
+        // mögliche Profile: passend zu allen Kursen; bei widersprüchlichen Angaben alle genannten
+        const listen = kurse.filter((k) => k.jahrgangId === jgId).map(profileVon);
+        let profile = listen.reduce((x, y) => x.filter((p) => y.includes(p)));
+        if (!profile.length) profile = [...new Set(listen.flat())];
+        for (const p of profile) {
+          const passend = offen.filter((k) => profileVon(k).includes(p));
+          if (passend.length) varianten.push(new Map([...eigene, ...passend.map((k) => [k.id, einheit(k)])]));
+        }
+      }
+      for (const v of varianten.length ? varianten : [eigene]) personen.push({ name, einheit: v });
+    }
+    const annahmen = new Map();
+    for (const k of ohneListe) for (const p of profileVon(k)) {
+      const key = k.jahrgangId + '|' + p;
+      if (!annahmen.has(key)) annahmen.set(key, { name: null, einheit: new Map() });
+      annahmen.get(key).einheit.set(k.id, einheit(k));
+    }
+    personen.push(...annahmen.values());
+    const out = new Map(plan.kurse.map((k) => [k.id, []]));
+    for (const p of personen) for (const id of p.einheit.keys()) out.get(id).push(p);
+    return out;
+  }
+
+  // Wie viele der Klausuren schreibt diese Person?
+  function belastung(person, klausuren) {
+    const jeKurs = new Map(), jeEinheit = new Map();
+    for (const kl of klausuren) {
+      const e = person.einheit.get(kl.kursId); if (!e) continue;
+      const n = (jeKurs.get(kl.kursId) || 0) + 1; jeKurs.set(kl.kursId, n);
+      jeEinheit.set(e, Math.max(jeEinheit.get(e) || 0, n));
+    }
+    let summe = 0; for (const n of jeEinheit.values()) summe += n;
+    return summe;
+  }
+
+  // ---------- Klausurzeit ----------
+  const letzteStunde = (plan) => plan.raster.length ? Math.max(...plan.raster.map((r) => +r.nr)) : 9;
+  // Beginn so weit vorziehen, dass die Klausur nicht über die letzte Stunde hinausgeht
+  const imRaster = (plan, stunde, dauer) => Math.max(1, Math.min(stunde, letzteStunde(plan) - dauer + 1));
+
+  // Beginn am Unterrichtstag: möglichst viele Klausurstunden im eigenen Unterricht, bei Gleichstand früh
+  function startStunde(plan, kurs, iso, dauer = +kurs.dauer || 2) {
     const tag = wochentag(iso);
-    const st = (kurs.stundenplan || []).filter((s) => s.tag === tag).map((s) => s.stunde);
-    return st.length ? Math.min(...st) : null;
+    const st = (kurs.stundenplan || []).filter((s) => s.tag === tag).map((s) => s.stunde).sort((a, b) => a - b);
+    if (!st.length) return null;
+    let best = null, bestN = -1;
+    for (const s of st) {
+      const beginn = imRaster(plan, s, dauer);
+      const n = st.filter((x) => x >= beginn && x < beginn + dauer).length;
+      if (n > bestN) { best = beginn; bestN = n; }
+    }
+    return best;
+  }
+
+  // ---------- Lehrkraft und Raum ----------
+  const teile = (s) => [...new Set(String(s || '').split(/[,;~]+/).map((x) => x.trim()).filter(Boolean))];
+  const gemeinsam = (a, b) => { const kb = new Set(b.map((x) => x.toLowerCase())); return a.filter((x) => kb.has(x.toLowerCase())); };
+  function gleichzeitig(plan, a, b) {
+    if (!a.datum || a.datum !== b.datum || !a.stunde || !b.stunde) return false;
+    return a.stunde < b.stunde + dauerVon(plan, b) && b.stunde < a.stunde + dauerVon(plan, a);
+  }
+  // Welche Lehrkräfte/Räume sind doppelt belegt? lehrerSicher/raumSicher: in beiden Klausuren ausdrücklich eingetragen, sonst nur aus dem Kurs übernommen
+  function doppelt(plan, a, b) {
+    const ka = byId(plan.kurse, a.kursId), kb = byId(plan.kurse, b.kursId);
+    const aA = teile(a.aufsicht), aB = teile(b.aufsicht), lA = aA.length ? aA : teile(ka.lehrer), lB = aB.length ? aB : teile(kb.lehrer);
+    let lehrer = gemeinsam(lA, lB);
+    // Lehrkräfte aus dem Kurs: kein Problem, solange für beide Klausuren verschiedene Personen übrig bleiben
+    if (!aA.length && !aB.length) { if (new Set([...lA, ...lB].map((x) => x.toLowerCase())).size > 1) lehrer = []; }
+    else if (!aA.length && lehrer.length < lA.length) lehrer = [];
+    else if (!aB.length && lehrer.length < lB.length) lehrer = [];
+    const rA = teile(a.raum), rB = teile(b.raum);
+    const raum = gemeinsam(rA.length ? rA : teile(ka.raum), rB.length ? rB : teile(kb.raum));
+    return { lehrer, raum, lehrerSicher: !!(aA.length && aB.length), raumSicher: !!(rA.length && rB.length) };
   }
 
   // ---------- Prüfung ----------
   function pruefen(plan) {
     const konflikte = [];
     const kursMap = new Map(plan.kurse.map((k) => [k.id, k]));
-    const tn = new Map(plan.kurse.map((k) => [k.id, teilnehmer(plan, k)]));
     const placed = plan.klausuren.filter((k) => k.datum && kursMap.has(k.kursId));
-    const konflikt = konfliktFn(plan);
+    const personen = personenJeKurs(plan);
     const add = (art, ids, text, schwer = true) => konflikte.push({ art, ids, text, schwer });
     const name = (kl) => `${kursMap.get(kl.kursId).name} (${kl.nr}.)`;
 
@@ -237,6 +304,8 @@
         add('halbjahr', [kl.id], `${name(kl)} liegt außerhalb des Halbjahres (${fmt(kl.datum)}).`);
       if (plan.regeln.nurUnterrichtstage && (k.stundenplan || []).length && startStunde(plan, k, kl.datum) == null)
         add('stundenplan', [kl.id], `${name(kl)}: Kurs hat ${TAGE[wochentag(kl.datum)]} keinen Unterricht.`, false);
+      const ende = (kl.stunde || 1) + dauerVon(plan, kl) - 1;
+      if (ende > letzteStunde(plan)) add('raster', [kl.id], `${name(kl)} am ${fmt(kl.datum)} geht bis zur ${ende}. Stunde, das Stundenraster endet nach der ${letzteStunde(plan)}.`);
     }
     // Abstand innerhalb eines Kurses
     for (const k of plan.kurse) {
@@ -258,25 +327,29 @@
     const gruppenPruefen = (map, max, art, label) => {
       for (const [key, list] of map) {
         if (list.length <= max) continue;
-        // für jede Klausur: wie viele andere am selben Tag/in derselben Woche überschneiden sich?
-        const gemeldet = new Set();
-        for (const kl of list) {
-          const mit = list.filter((o) => o !== kl && konflikt(kl.kursId, o.kursId));
-          if (mit.length + 1 > max) {
-            const ids = [kl, ...mit].map((x) => x.id).sort();
-            const sig = ids.join(',');
-            if (gemeldet.has(sig)) continue; gemeldet.add(sig);
-            const ka = kursMap.get(kl.kursId), gem = new Set();
-            for (const o of mit) { const ko = kursMap.get(o.kursId);
-              if (ka.schueler?.length && ko.schueler?.length) { const la = new Set(ka.schueler.map((n) => n.toLowerCase())); ko.schueler.filter((n) => la.has(n.toLowerCase())).forEach((n) => gem.add(n)); } }
-            const wer = gem.size ? `gemeinsame Schüler: ${[...gem].slice(0, 3).join('; ')}${gem.size > 3 ? ` u. a. (${gem.size})` : ''}` : 'Überschneidung über Profile/Jahrgang (keine Schülerlisten)';
-            add(art, ids, `${label(key)}: ${[kl, ...mit].map(name).join(', ')} – ${wer} (max. ${max}).`);
-          }
+        const faelle = new Map(); // gleiche Klausuren zusammenfassen
+        for (const p of new Set(list.flatMap((kl) => personen.get(kl.kursId)))) {
+          if (belastung(p, list) <= max) continue;
+          const betroffen = list.filter((kl) => p.einheit.has(kl.kursId));
+          const sig = betroffen.map((kl) => kl.id).sort().join(',');
+          if (!faelle.has(sig)) faelle.set(sig, { betroffen, namen: new Set() });
+          if (p.name) faelle.get(sig).namen.add(p.name);
+        }
+        for (const { betroffen, namen } of faelle.values()) {
+          const wer = namen.size ? `gemeinsame Schüler: ${[...namen].slice(0, 3).join('; ')}${namen.size > 3 ? ` u. a. (${namen.size})` : ''}` : 'Überschneidung über Profile/Jahrgang (keine Schülerlisten)';
+          add(art, betroffen.map((x) => x.id), `${label(key)}: ${betroffen.map(name).join(', ')} – ${wer} (max. ${max}).`);
         }
       }
     };
     gruppenPruefen(byDay, maxTag, 'tag', (d) => `${TAGE[wochentag(d)]} ${fmt(d)}`);
     gruppenPruefen(byWeek, maxWoche, 'woche', (w) => `Woche ab ${fmt(w)}`);
+    // Lehrkraft und Raum zur selben Zeit doppelt
+    for (const [d, list] of byDay) list.forEach((a, i) => list.slice(i + 1).forEach((b) => {
+      if (!gleichzeitig(plan, a, b)) return;
+      const x = doppelt(plan, a, b), wann = `${TAGE[wochentag(d)]} ${fmt(d)}: ${name(a)} und ${name(b)} gleichzeitig`;
+      if (x.lehrer.length) add('lehrkraft', [a.id, b.id], `${wann} – Aufsicht doppelt: ${x.lehrer.join(', ')}.`, x.lehrerSicher);
+      if (x.raum.length) add('raum', [a.id, b.id], `${wann} – Raum doppelt: ${x.raum.join(', ')}.`, x.raumSicher);
+    }));
     return konflikte;
   }
 
@@ -285,7 +358,7 @@
   function vorschlag(plan, optionen = {}) {
     klausurenAbgleichen(plan);
     const kursMap = new Map(plan.kurse.map((k) => [k.id, k]));
-    const konflikt = konfliktFn(plan);
+    const personen = personenJeKurs(plan);
     const maxTag = +plan.regeln.maxProTag || 1, maxWoche = +plan.regeln.maxProWoche || 99;
     const tageCache = new Map();
     const tage = (jg) => tageCache.get(jg) || tageCache.set(jg, schultage(plan, jg)).get(jg);
@@ -324,6 +397,15 @@
       // schon gesetzte Klausuren derselben Gruppe (z. B. fixiert) geben den Tag vor
       const gesetzt = u.key.includes('|') ? fest.filter((x) => blockKey(x) === u.key) : [];
       const mitPlan = u.m.filter((kl) => (kursMap.get(kl.kursId).stundenplan || []).length);
+      // höchste Belastung einer Person des Kurses durch schon gesetzte Klausuren (je Tag bzw. Woche)
+      const hoechste = (kursId, list) => list.length ? Math.max(0, ...personen.get(kursId).map((p) => belastung(p, list))) : 0;
+      const jeWoche = new Map();
+      const wochenLast = (kursId, w) => {
+        const key = kursId + '|' + w;
+        if (!jeWoche.has(key)) jeWoche.set(key, hoechste(kursId, fest.filter((o) => wochenStart(o.datum) === w)));
+        return jeWoche.get(key);
+      };
+      const beginn = (kl, d, gemeinsamerStart) => imRaster(plan, (u.m.length > 1 && gemeinsamerStart) || startStunde(plan, kursMap.get(kl.kursId), d, dauerVon(plan, kl)) || 1, dauerVon(plan, kl));
       let best = null, bestCost = Infinity;
       days.forEach((d, idx) => {
         let cost = Math.abs(idx - ideal) * (lage === 'frei' ? 0.3 : 1);
@@ -339,6 +421,7 @@
           cost += (mitPlan.length - starts.length) * 5;     // lieber Tage, an denen alle Unterricht haben
           st = Math.min(...starts);
         }
+        const amTagFest = fest.filter((o) => o.datum === d);
         for (const g of gesetzt) if (g.datum !== d) cost += 2000;
         const w = wochenStart(d);
         let belegtTag = 0;
@@ -352,11 +435,12 @@
               if ((o.nr < kl.nr && o.datum >= d) || (o.nr > kl.nr && o.datum <= d)) cost += 500;
             }
           }
-          let amTag = 0, inWoche = 0;
-          for (const o of fest) {
-            const ov = konflikt(k.id, o.kursId);
-            if (o.datum === d) { belegtTag++; if (ov) amTag++; }
-            if (ov && wochenStart(o.datum) === w) inWoche++;
+          const amTag = hoechste(k.id, amTagFest), inWoche = wochenLast(k.id, w);
+          belegtTag += amTagFest.length;
+          const probe = { ...kl, datum: d, stunde: beginn(kl, d, st) };
+          for (const o of amTagFest) if (gleichzeitig(plan, probe, o)) {
+            const x = doppelt(plan, probe, o);
+            cost += (x.lehrer.length ? 30 : 0) + (x.raum.length ? 30 : 0);
           }
           if (amTag + 1 > maxTag) cost += 10000;
           if (inWoche + 1 > maxWoche) cost += 3000;
@@ -367,8 +451,7 @@
       });
       if (!best) { unplatziert.push(...u.m); continue; }
       for (const kl of u.m) {
-        const eigen = startStunde(plan, kursMap.get(kl.kursId), best.d);
-        kl.datum = best.d; kl.stunde = (u.m.length > 1 ? best.st : eigen) || eigen || 1;
+        kl.stunde = beginn(kl, best.d, best.st); kl.datum = best.d;
         fest.push(kl);
       }
     }
@@ -376,7 +459,7 @@
   }
 
   const api = {
-    neuerPlan, standardRaster, rasterFuer, uid, konfliktFn, fachGruppen, klausurenAbgleichen, vorschlag, pruefen, schultage, teilnehmer, ueberschneidung,
+    neuerPlan, standardRaster, rasterFuer, uid, istPlan, fachGruppen, klausurenAbgleichen, vorschlag, pruefen, schultage, imRaster,
     slotsAusText, slotsText, dedupSlots, startStunde, gesperrt, abstandVon, dauerVon, lageVon,
     addDays, diffDays, wochentag, wochenStart, fmt, TAGE
   };

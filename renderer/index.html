@@ -12,6 +12,8 @@
   <span id="hjName" class="muted"></span>
   <div class="spacer"></div>
   <button id="btnTheme" title="Darstellung umschalten"></button>
+  <button id="btnUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>↶</button>
+  <button id="btnRedo" title="Wiederholen (Strg+Y)" aria-label="Wiederholen" disabled>↷</button>
   <button id="btnNeu">Neu</button>
   <button id="btnOeffnen">Öffnen …</button>
   <button id="btnSpeichern">Speichern unter …</button>
@@ -125,7 +127,11 @@
           <button id="btnSpeichern2">Speichern unter …</button>
         </div>
         <div class="io">
-          <div><b>AllClear</b> – alles aus der Planung löschen<br><span class="muted small">Kurse, Klausuren, Jahrgänge, Fächer, Sperrtermine und Einstellungen. Vorher sichern!</span></div>
+          <div><b>Sicherungsstände</b> – ältere automatische Sicherungen<br><span class="muted small">Bei jedem Programmstart wird der letzte Stand aufgehoben (die letzten 10, verschlüsselt).</span></div>
+          <button id="btnStaende">Wiederherstellen …</button>
+        </div>
+        <div class="io">
+          <div><b>AllClear</b> – alles aus der Planung löschen<br><span class="muted small">Kurse, Klausuren, Jahrgänge, Fächer, Sperrtermine, Einstellungen und Sicherungsstände. Vorher sichern!</span></div>
           <button id="btnAllClear" class="danger">AllClear …</button>
         </div>
       </div>

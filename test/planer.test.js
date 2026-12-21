@@ -54,12 +54,17 @@ test('Fixierte Klausuren bleiben, Konflikte werden erkannt', () => {
 
 test('Profile ohne Schülerlisten überschneiden sich', () => {
   const plan = beispiel();
-  plan.kurse.forEach((k) => (k.schueler = []));
-  const t1 = P.teilnehmer(plan, plan.kurse[0]); // ganzer Jahrgang
-  const t2 = P.teilnehmer(plan, plan.kurse[1]); // nat
-  assert.ok(P.ueberschneidung(t1, t2));
+  plan.kurse = plan.kurse.slice(0, 2);
+  plan.kurse.forEach((k) => { k.schueler = []; k.anzahl = 1; });
+  P.klausurenAbgleichen(plan);
+  plan.klausuren.forEach((k) => (k.datum = '2027-02-09'));
+  const tag = () => P.pruefen(plan).filter((k) => k.art === 'tag').length;
+  assert.equal(tag(), 1);                    // ganzer Jahrgang und „nat“
   plan.kurse[0].profile = ['spr'];
-  assert.ok(!P.ueberschneidung(P.teilnehmer(plan, plan.kurse[0]), t2));
+  assert.equal(tag(), 0);                    // „spr“ und „nat“
+  plan.kurse[1].profile = [];
+  plan.kurse[0].schueler = ['Anna'];         // Liste nur in einem Kurs
+  assert.equal(tag(), 1);
 });
 
 test('CSV: Ferien und Kurse', () => {
@@ -229,4 +234,67 @@ test('Kopplung nur, wenn alle Klausurstunden parallel liegen', () => {
   assert.deepEqual(g.get('A').slots, [{ tag: 5, stunde: 3 }]);
   plan.kurse[2].dauer = 3;                                 // 3 Stunden nötig -> keine Kopplung mehr
   assert.equal(P.fachGruppen(plan).size, 0);
+});
+
+// Kleiner Plan mit einer Klausur je Kurs
+function klein(kurse) {
+  const plan = P.neuerPlan();
+  plan.halbjahr = { von: '2027-02-01', bis: '2027-06-30' };
+  plan.jahrgaenge = [{ id: 'j', name: '12', profile: [] }];
+  plan.kurse = kurse.map(({ sp = '', ...k }) => ({ name: k.id, jahrgangId: 'j', fachId: k.id, lehrer: '', profile: [], schueler: [], stundenplan: P.slotsAusText(sp), anzahl: 1, dauer: 2, lage: 'frei', ...k }));
+  P.klausurenAbgleichen(plan);
+  return plan;
+}
+const schwer = (plan) => P.pruefen(plan).filter((k) => k.schwer);
+
+test('Wochengrenze zählt je Schüler, nicht je Kurs', () => {
+  const plan = klein([{ id: 'A', schueler: ['x', 'y'] }, { id: 'B', schueler: ['x'] }, { id: 'C', schueler: ['y'] }]);
+  ['2027-02-08', '2027-02-09', '2027-02-10'].forEach((d, i) => (plan.klausuren[i].datum = d));
+  assert.deepEqual(schwer(plan), []);        // x und y schreiben je 2
+  plan.kurse[2].schueler.push('X');          // x schreibt jetzt 3 (Schreibweise egal)
+  const k = schwer(plan);
+  assert.equal(k.length, 1);
+  assert.equal(k[0].art, 'woche');
+  assert.equal(k[0].ids.length, 3);
+  assert.match(k[0].text, /gemeinsame Schüler: x \(max\. 2\)/);
+});
+
+test('Gekoppelte Kurse ohne Listen zählen für eine Person nur einmal', () => {
+  const plan = klein([{ id: 'M1', fachId: 'ma', sp: 'Mo 1-2' }, { id: 'M2', fachId: 'ma', sp: 'Mo 1-2' }, { id: 'D' }, { id: 'E' }]);
+  ['2027-02-08', '2027-02-08', '2027-02-09'].forEach((d, i) => (plan.klausuren[i].datum = d));
+  assert.deepEqual(schwer(plan), []);
+  plan.klausuren[3].datum = '2027-02-10';
+  assert.deepEqual(schwer(plan).map((k) => k.art), ['woche']);
+});
+
+test('Lehrkraft und Raum gleichzeitig doppelt', () => {
+  const plan = klein([{ id: 'A', schueler: ['x'], lehrer: 'Bt', raum: '205' }, { id: 'B', schueler: ['y'], lehrer: 'bt', raum: '205' }]);
+  const [a, b] = plan.klausuren;
+  Object.assign(a, { datum: '2027-02-08', stunde: 1 }); Object.assign(b, { datum: '2027-02-08', stunde: 2 });
+  assert.deepEqual(P.pruefen(plan).map((k) => [k.art, k.schwer]), [['lehrkraft', false], ['raum', false]]);
+  b.stunde = 3;                              // direkt danach ist in Ordnung
+  assert.deepEqual(P.pruefen(plan), []);
+  b.stunde = 1; b.raum = '206'; plan.kurse[1].lehrer = 'Bt, Ru'; // Ru kann B übernehmen
+  assert.deepEqual(P.pruefen(plan), []);
+  a.aufsicht = 'Bt'; b.aufsicht = 'Bt'; a.raum = '206';          // ausdrücklich eingetragen
+  assert.deepEqual(P.pruefen(plan).map((k) => [k.art, k.schwer]), [['lehrkraft', true], ['raum', true]]);
+});
+
+test('Klausurbeginn: passende Doppelstunde, nie über das Raster hinaus', () => {
+  const plan = klein([{ id: 'A', sp: 'Mo 1, Mo 5-6' }, { id: 'B', sp: 'Di 9', dauer: 4 }]);
+  const [a, b] = plan.kurse;
+  assert.equal(P.startStunde(plan, a, '2027-02-08'), 5);
+  assert.equal(P.startStunde(plan, a, '2027-02-08', 3), 5);
+  assert.equal(P.startStunde(plan, b, '2027-02-09'), 6);
+  assert.equal(P.startStunde(plan, a, '2027-02-09'), null);
+  P.vorschlag(plan, { alleNeu: true });
+  assert.deepEqual(plan.klausuren.map((k) => k.stunde), [5, 6]);
+  plan.klausuren[1].stunde = 8;
+  assert.deepEqual(schwer(plan).map((k) => k.art), ['raster']);
+});
+
+test('Nur echte Planungen werden als Datei angenommen', () => {
+  assert.ok(P.istPlan(P.neuerPlan()));
+  assert.ok(P.istPlan(JSON.parse(JSON.stringify(beispiel()))));
+  for (const x of [null, [], {}, { foo: 1 }, 'x', { ...P.neuerPlan(), kurse: {} }, { ...beispiel(), kurse: [{ id: 'k' }] }, { ...beispiel(), raster: null }]) assert.ok(!P.istPlan(x));
 });
