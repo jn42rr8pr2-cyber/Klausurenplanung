@@ -1,0 +1,71 @@
+name: Fehlende Installer nachbauen
+
+# Prüft alle 30 Minuten, ob im Release der aktuellen Version Windows oder Mac fehlt, und
+# startet dann „Installer bauen“ nur für das fehlende System. Ist alles da, schaltet sich
+# der Zeitplan ab (spart Minuten). nachbauen-an.yml schaltet ihn bei neuer Version wieder ein.
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # Bau starten, Zeitplan abschalten
+
+concurrency: installer-zeitplan
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Fehlende Installer suchen und bauen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          api="repos/$GH_REPO"
+          v=$(jq -r .version package.json)
+          stand=""
+          if dateien=$(gh api "$api/releases/tags/v$v" --jq '.assets[].name' 2>fehler.txt); then
+            stand="v$v" # gleicher Stand wie das schon veröffentlichte System
+          elif grep -q 'HTTP 404' fehler.txt; then
+            dateien=""
+          else
+            cat fehler.txt; exit 1
+          fi
+          fehlt=()
+          grep -q '\.exe$' <<<"$dateien" || fehlt+=(Windows)
+          grep -q '\.dmg$' <<<"$dateien" || fehlt+=(Mac)
+          if [ ${#fehlt[@]} -eq 0 ]; then
+            echo "Version $v ist vollständig, Zeitplan wird abgeschaltet"
+            gh api -X PUT "$api/actions/workflows/nachbauen.yml/disable"
+            exit 0
+          fi
+
+          # Jobs der Läufe aus den letzten 24 Stunden und aller noch offenen Läufe (auch „wartet auf Freigabe“)
+          seit=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api "$api/actions/workflows/build.yml/runs?per_page=50" \
+            --jq ".workflow_runs[] | select(.status != \"completed\" or .created_at > \"$seit\") | \"\(.id) \(.status)\"" > laeufe.txt
+          : > jobs.txt
+          while read -r id status; do
+            j=$(gh api "$api/actions/runs/$id/jobs?per_page=50" --jq '.jobs[] | "\(.status) \(.conclusion) \(.name)"')
+            # Gerade gestartet, noch keine Jobs: für beide Systeme als laufend zählen
+            if [ -z "$j" ] && [ "$status" != completed ]; then j=$'queued null windows\nqueued null mac'; fi
+            echo "$j" >> jobs.txt
+          done < laeufe.txt
+
+          for s in "${fehlt[@]}"; do
+            if grep -i "$s" jobs.txt | grep -qv '^completed '; then
+              echo "$s: läuft schon oder wartet auf Freigabe"
+            # „failure“ ist ein echter Fehler, ohne freien Mac-Rechner steht dort „cancelled“
+            elif [ "$(grep -i "$s" jobs.txt | grep -c '^completed failure ')" -ge 3 ]; then
+              echo "::warning::$s: in 24 Stunden dreimal fehlgeschlagen, vorerst kein neuer Versuch"
+            else
+              echo "$s: fehlt in Version $v, Bau wird gestartet"
+              gh workflow run build.yml --ref "$GITHUB_REF_NAME" -f system="$s" -f stand="$stand"
+            fi
+          done

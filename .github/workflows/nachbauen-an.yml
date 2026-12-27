@@ -1,0 +1,22 @@
+name: Nachbau-Zeitplan einschalten
+
+# Neue Version oder geänderter Zeitplan auf dem Hauptzweig: nachbauen.yml wieder aktivieren.
+on:
+  push:
+    branches: ['claude/project-thread-4brlnj']
+    paths: [package.json, .github/workflows/nachbauen.yml]
+
+permissions:
+  actions: write
+
+concurrency: installer-zeitplan
+
+jobs:
+  einschalten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh api -X PUT "repos/$GH_REPO/actions/workflows/nachbauen.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

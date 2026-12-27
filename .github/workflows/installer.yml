@@ -7,6 +7,8 @@ on:
       os:
         required: true
         type: string
+      stand: # Tag oder Commit, leer = aktueller Stand
+        type: string
 
 # Standard: nur lesen. Schreibrecht nur im Release-Job.
 permissions:
@@ -17,6 +19,8 @@ jobs:
     runs-on: ${{ inputs.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.stand }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -67,6 +71,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.stand }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Klausurenplanung-${{ inputs.os }}
@@ -77,12 +83,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           v=$(node -p "require('./package.json').version")
+          sha=$(git rev-parse HEAD)
           # Das zuerst freigegebene System legt das Release an, das andere ergänzt seine Dateien
           if ! gh release view "v$v" >/dev/null 2>&1; then
-            gh release create "v$v" --title "Klausurenplanung $v" --notes "" --target "$GITHUB_SHA" || { sleep 5; gh release view "v$v" >/dev/null; }
+            gh release create "v$v" --title "Klausurenplanung $v" --notes "" --target "$sha" || { sleep 5; gh release view "v$v" >/dev/null; }
           fi
           # Ein schon vorhandenes Release darf nur aus demselben Commit ergänzt werden
           tag=$(gh api "repos/$GH_REPO/commits/v$v" --jq .sha)
-          if [ "$tag" != "$GITHUB_SHA" ]; then echo "::error::Version $v ist schon aus einem anderen Stand veröffentlicht"; exit 1; fi
+          if [ "$tag" != "$sha" ]; then echo "::error::Version $v ist schon aus einem anderen Stand veröffentlicht"; exit 1; fi
           shopt -s nullglob
           gh release upload "v$v" dist/*.dmg dist/*.exe dist/*.sha256 --clobber

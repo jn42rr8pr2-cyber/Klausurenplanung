@@ -16,7 +16,7 @@ Desktop-Programm (Windows, später Mac) zur Planung von Klausuren im Schulhalbja
 - PDF-Export (Wochenübersicht + Terminliste je Jahrgang)
 - Untis-Export GPU017.TXT (Name; ID; Text; Datum; von; bis; Kurse; Unterrichtsnummern; Schüler; Aufsicht; Räume)
 
-Installer: GitHub → Actions → „Installer bauen“ → Run workflow. Windows und Mac werden getrennt gebaut und freigegeben, die .exe erscheint also auch ohne Mac-Installer unter Releases.
+Installer: GitHub → Actions → „Installer bauen“ → Run workflow. Windows und Mac werden getrennt gebaut und freigegeben, die .exe erscheint also auch ohne Mac-Installer unter Releases. Fehlende Installer baut GitHub etwa alle 30 Minuten von selbst nach (`nachbauen.yml`), veröffentlicht wird weiterhin erst nach Freigabe.
 
 Entwicklung: `npm install`, `npm start`, `npm test`, `npm run test:ui` (Oberfläche, braucht Chrome). Beides läuft auch bei jedem Pull Request.
 

@@ -6,6 +6,15 @@ name: Installer bauen
 # Das Veröffentlichen wartet auf deine Freigabe (Environment „release“ mit Required reviewer).
 on:
   workflow_dispatch:
+    inputs:
+      system:
+        description: Was bauen?
+        type: choice
+        options: [Beide, Windows, Mac]
+        default: Beide
+      stand:
+        description: Tag oder Commit (leer = aktueller Stand)
+        type: string
   push:
     tags: ['v*']
 
@@ -15,16 +24,20 @@ permissions:
 jobs:
   windows:
     name: Windows
+    if: inputs.system != 'Mac'
     uses: ./.github/workflows/installer.yml
     with:
       os: windows-latest
+      stand: ${{ inputs.stand }}
     permissions:
       contents: write # nutzt nur der Release-Job
 
   mac:
     name: Mac
+    if: inputs.system != 'Windows'
     uses: ./.github/workflows/installer.yml
     with:
       os: macos-latest
+      stand: ${{ inputs.stand }}
     permissions:
       contents: write # nutzt nur der Release-Job
