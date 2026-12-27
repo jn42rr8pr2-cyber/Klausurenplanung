@@ -1,90 +1,43 @@
 name: Installer bauen
 
+# Nur auf Knopfdruck (Actions → Installer bauen → Run workflow) oder per Tag v*.
+# Windows und Mac laufen getrennt: Findet GitHub keinen Mac-Rechner, erscheint Windows trotzdem.
+# Den Mac-Installer dann mit „Re-run failed jobs“ nachholen, er kommt in dasselbe Release.
+# Das Veröffentlichen wartet auf deine Freigabe (Environment „release“ mit Required reviewer).
 on:
   workflow_dispatch:
+    inputs:
+      system:
+        description: Was bauen?
+        type: choice
+        options: [Beide, Windows, Mac]
+        default: Beide
+      stand:
+        description: Tag oder Commit (leer = aktueller Stand)
+        type: string
   push:
     tags: ['v*']
 
-# Standard: nur lesen. Schreibrecht nur im Release-Job.
 permissions:
   contents: read
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - name: SheetJS-Version prüfen
-        run: node -e "const v=require('xlsx').version; if (v !== '0.20.3') { console.error('xlsx ' + v); process.exit(1) } console.log('xlsx', v)"
-      - name: Signatur-Datum setzen
-        shell: bash
-        run: sed -i.bak "s/SIGNATUR_DATUM = '[0-9-]*'/SIGNATUR_DATUM = '$(git log -1 --format=%cs)'/" renderer/signatur.js && rm renderer/signatur.js.bak
-      - name: Signatur-Version setzen
-        shell: bash
-        run: sed -i.bak "s/SIGNATUR_VERSION = '[0-9.]*'/SIGNATUR_VERSION = '$(node -p "require('./package.json').version")'/" renderer/signatur.js && rm renderer/signatur.js.bak
-      - run: npm test
-      - name: Version lesen
-        id: v
-        shell: bash
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Mac-Installer
-        if: runner.os == 'macOS'
-        run: npx electron-builder --mac --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-      - name: Windows-Installer
-        if: runner.os == 'Windows'
-        run: npx electron-builder --win --publish never
-      - name: Prüfsummen (SHA-256)
-        shell: bash
-        run: |
-          node -e "
-          const fs = require('fs'), c = require('crypto');
-          for (const f of fs.readdirSync('dist').filter((f) => /\.(exe|dmg)$/.test(f))) {
-            const h = c.createHash('sha256').update(fs.readFileSync('dist/' + f)).digest('hex');
-            fs.writeFileSync('dist/' + f + '.sha256', h + '  ' + f + '\n');
-            console.log(h, f);
-          }"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: Klausurenplanung-${{ runner.os }}
-          path: |
-            dist/*.dmg
-            dist/*.exe
-            dist/*.sha256
-          if-no-files-found: error
-
-  release:
-    # Wartet auf manuelle Freigabe (Settings → Environments → release → Required reviewers)
-    needs: build
-    runs-on: ubuntu-latest
-    environment: release
+  windows:
+    name: Windows
+    if: inputs.system != 'Mac'
+    uses: ./.github/workflows/installer.yml
+    with:
+      os: windows-latest
+      stand: ${{ inputs.stand }}
     permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Version lesen
-        id: v
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Als Release veröffentlichen
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: v${{ steps.v.outputs.version }}
-          name: Klausurenplanung ${{ steps.v.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          files: |
-            dist/*.dmg
-            dist/*.exe
-            dist/*.sha256
+      contents: write # nutzt nur der Release-Job
+
+  mac:
+    name: Mac
+    if: inputs.system != 'Windows'
+    uses: ./.github/workflows/installer.yml
+    with:
+      os: macos-latest
+      stand: ${{ inputs.stand }}
+    permissions:
+      contents: write # nutzt nur der Release-Job
