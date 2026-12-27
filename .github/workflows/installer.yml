@@ -1,0 +1,88 @@
+name: Installer für ein System
+
+# Wird von build.yml je einmal für Windows und Mac aufgerufen.
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+
+# Standard: nur lesen. Schreibrecht nur im Release-Job.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: SheetJS-Version prüfen
+        run: node -e "const v=require('xlsx').version; if (v !== '0.20.3') { console.error('xlsx ' + v); process.exit(1) } console.log('xlsx', v)"
+      - name: Signatur-Datum setzen
+        shell: bash
+        run: sed -i.bak "s/SIGNATUR_DATUM = '[0-9-]*'/SIGNATUR_DATUM = '$(git log -1 --format=%cs)'/" renderer/signatur.js && rm renderer/signatur.js.bak
+      - name: Signatur-Version setzen
+        shell: bash
+        run: sed -i.bak "s/SIGNATUR_VERSION = '[0-9.]*'/SIGNATUR_VERSION = '$(node -p "require('./package.json').version")'/" renderer/signatur.js && rm renderer/signatur.js.bak
+      - run: npm test
+      - name: Mac-Installer
+        if: runner.os == 'macOS'
+        run: npx electron-builder --mac --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Windows-Installer
+        if: runner.os == 'Windows'
+        run: npx electron-builder --win --publish never
+      - name: Prüfsummen (SHA-256)
+        shell: bash
+        run: |
+          node -e "
+          const fs = require('fs'), c = require('crypto');
+          for (const f of fs.readdirSync('dist').filter((f) => /\.(exe|dmg)$/.test(f))) {
+            const h = c.createHash('sha256').update(fs.readFileSync('dist/' + f)).digest('hex');
+            fs.writeFileSync('dist/' + f + '.sha256', h + '  ' + f + '\n');
+            console.log(h, f);
+          }"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Klausurenplanung-${{ inputs.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 7 # Speicherkontingent schonen; so lange kann freigegeben werden
+
+  release:
+    # Wartet auf manuelle Freigabe (Settings → Environments → release → Required reviewers)
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Klausurenplanung-${{ inputs.os }}
+          path: dist
+      - name: Als Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          # Das zuerst freigegebene System legt das Release an, das andere ergänzt seine Dateien
+          if ! gh release view "v$v" >/dev/null 2>&1; then
+            gh release create "v$v" --title "Klausurenplanung $v" --notes "" --target "$GITHUB_SHA" || { sleep 5; gh release view "v$v" >/dev/null; }
+          fi
+          # Ein schon vorhandenes Release darf nur aus demselben Commit ergänzt werden
+          tag=$(gh api "repos/$GH_REPO/commits/v$v" --jq .sha)
+          if [ "$tag" != "$GITHUB_SHA" ]; then echo "::error::Version $v ist schon aus einem anderen Stand veröffentlicht"; exit 1; fi
+          shopt -s nullglob
+          gh release upload "v$v" dist/*.dmg dist/*.exe dist/*.sha256 --clobber
