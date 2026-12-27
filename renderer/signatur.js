@@ -4,7 +4,7 @@ window.SIGNATUR_DATUM = '2026-12-15';
 // Signatur steht am Ende des scrollbaren Inhalts und ist nur ganz unten zu sehen.
 (function () {
   const d = window.SIGNATUR_DATUM.split('-').reverse().join('.');
-  const text = 'Felix Bartels · erstellt mit Claude Opus 5.5 · Version ' + window.SIGNATUR_VERSION + ' · Stand ' + d;
+  const text = 'Felix Bartels · erstellt mit Claude Opus 5.6 · Version ' + window.SIGNATUR_VERSION + ' · Stand ' + d;
   document.querySelectorAll('main').forEach((box) => {
     const el = document.createElement('div');
     el.className = 'signatur';

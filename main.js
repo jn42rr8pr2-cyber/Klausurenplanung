@@ -15,7 +15,7 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
-app.setAboutPanelOptions({ copyright: 'Felix Bartels · erstellt mit Claude Opus 5.5' });
+app.setAboutPanelOptions({ copyright: 'Felix Bartels · erstellt mit Claude Opus 5.6' });
 // Nur ein Programmfenster: zwei Instanzen würden sich die automatische Sicherung gegenseitig überschreiben.
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
