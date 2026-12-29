@@ -1,6 +1,6 @@
 name: Fehlende Installer nachbauen
 
-# Prüft alle 30 Minuten, ob im Release der aktuellen Version Windows oder Mac fehlt, und
+# Prüft alle 30 Minuten, ob im Release der aktuellen Version Windows fehlt, und
 # startet dann „Installer bauen“ nur für das fehlende System. Ist alles da, schaltet sich
 # der Zeitplan ab (spart Minuten). nachbauen-an.yml schaltet ihn bei neuer Version wieder ein.
 on:
@@ -39,9 +39,9 @@ jobs:
           fi
           fehlt=()
           grep -q '\.exe$' <<<"$dateien" || fehlt+=(Windows)
-          grep -q '\.dmg$' <<<"$dateien" || fehlt+=(Mac)
+          # Mac: baut das private Repo mac-installer, weil GitHub öffentlichen Repos derzeit keine Mac-Rechner zuteilt
           if [ ${#fehlt[@]} -eq 0 ]; then
-            echo "Version $v ist vollständig, Zeitplan wird abgeschaltet"
+            echo "Windows ist in Version $v da, Zeitplan wird abgeschaltet"
             gh api -X PUT "$api/actions/workflows/nachbauen.yml/disable"
             exit 0
           fi
