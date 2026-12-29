@@ -2,7 +2,7 @@ name: Installer bauen
 
 # Nur auf Knopfdruck (Actions → Installer bauen → Run workflow) oder per Tag v*.
 # Windows und Mac laufen getrennt: Findet GitHub keinen Mac-Rechner, erscheint Windows trotzdem.
-# Den Mac-Installer dann mit „Re-run failed jobs“ nachholen, er kommt in dasselbe Release.
+# Den Mac-Installer baut das private Repo mac-installer und ergänzt ihn im Release.
 # Das Veröffentlichen wartet auf deine Freigabe (Environment „release“ mit Required reviewer).
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
         description: Was bauen?
         type: choice
         options: [Beide, Windows, Mac]
-        default: Beide
+        default: Windows # Mac baut das private Repo mac-installer
       stand:
         description: Tag oder Commit (leer = aktueller Stand)
         type: string
@@ -34,7 +34,7 @@ jobs:
 
   mac:
     name: Mac
-    if: inputs.system != 'Windows'
+    if: inputs.system == 'Mac' || inputs.system == 'Beide' # nicht bei Tags
     uses: ./.github/workflows/installer.yml
     with:
       os: macos-latest
